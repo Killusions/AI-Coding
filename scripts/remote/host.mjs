@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { projectIndex } from './projects.mjs'
 import { describeOpenCodeCompatibility } from './package/build/server/lib/opencode/compatibility.js'
@@ -100,7 +102,7 @@ const redeem = async (req, reply) => {
 }
 
 const allowed = {
-  GET: /^\/api\/(?:info|event|location|project|worktree|agent|provider|model(?:\/default)?|form|permission\/request|session(?:\/[\w-]+(?:\/(?:message|context|permission|form|diff|inbox))?)?)$/,
+  GET: /^\/api\/(?:info|event|location|config|vcs|project|worktree|agent|provider|model(?:\/default)?|form|permission\/request|session(?:\/[\w-]+(?:\/(?:message|context|permission|form|diff|inbox))?)?)$/,
   POST: /^\/api\/session(?:\/[\w-]+\/(?:prompt|interrupt|model|agent|view|(?:permission|form)\/[\w-]+\/reply))?$/,
 }
 const localService = () => {
@@ -115,6 +117,28 @@ const localService = () => {
   }
 }
 const compatibility = version => describeOpenCodeCompatibility(version, 'external', false)
+const sessionFields = ['id', 'parentID', 'projectID', 'location', 'subpath', 'title', 'agent', 'model',
+  'cost', 'tokens', 'outcome', 'time', 'metadata', 'fork']
+const sessionPage = (page, rootsOnly) => ({
+  ...page,
+  data: page.data.filter(row => !rootsOnly || !row.parentID || row.time?.archived).map(row => {
+    const item = Object.fromEntries(sessionFields.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]))
+    if (row.revert?.messageID) {
+      item.revert = { messageID: row.revert.messageID, partID: row.revert.partID }
+    }
+    return item
+  }),
+})
+// Config documents can contain credentials in provider settings and MCP environments.
+const phoneConfig = entries => entries.flatMap(({ type, path, info }) => {
+  if (type !== 'document' || !info) {
+    return []
+  }
+  const model = info.model
+  const safe = typeof model?.providerID === 'string' && typeof model.model === 'string'
+    ? { model: { providerID: model.providerID, model: model.model } } : {}
+  return [{ type, path, info: safe }]
+})
 const handle = async (req, res) => {
   const reply = (code, data) => {
     res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -124,7 +148,7 @@ const handle = async (req, res) => {
   if (!hasRelayProvenance(req)) {
     return reply(403, {})
   }
-  const { pathname, search, searchParams } = new URL(req.url, 'http://localhost')
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost')
   if (req.method === 'GET' && pathname === '/health') {
     let version = null
     try {
@@ -150,24 +174,38 @@ const handle = async (req, res) => {
   if (req.method === 'GET') {
     switch (pathname) {
       case '/auth/session': return reply(200, { authenticated: true, scope: 'client' })
+      case '/api/fs/home': return reply(200, { home: homedir(), chatsRoot: join(homedir(), '.config', 'openchamber', 'chats') })
       case '/api/client-auth/connection/candidates': return reply(200, { label: 'AI Coding', serverId, candidates })
       case '/api/opencode/compatibility': return reply(200, compatibility(localService().version))
       case '/api/opencode/version': return reply(200, { version: localService().version })
     }
   }
   const projects = (req.method === 'GET' && ['/api/config/settings', '/api/git/worktrees'].includes(pathname)) ||
-    (req.method === 'POST' && pathname === '/api/git/project-worktrees')
+    (req.method === 'POST' && ['/api/git/project-worktrees', '/api/git/projects', '/api/fs/directory-stats'].includes(pathname))
   const health = pathname === '/api/opencode/health' && req.method === 'GET'
   const route = projects ? '/api/project' : health ? '/api/info' : pathname === '/api/global/event' ? '/api/event' : pathname
   if (!projects && (!Object.hasOwn(allowed, req.method) || !allowed[req.method].test(route))) {
     return reply(404, {})
   }
   const { origin, authorization } = localService()
+  const header = req.headers['x-opencode-directory']
+  if (header && !projects && /^\/api\/(location|config|form|permission\/request|agent|model|model\/default|provider|vcs)$/.test(route)) {
+    let directory
+    try {
+      directory = decodeURIComponent(header)
+    } catch {
+      return reply(400, { error: 'Invalid directory' })
+    }
+    if (searchParams.has('location[directory]') && searchParams.get('location[directory]') !== directory) {
+      return reply(400, { error: 'Conflicting directories' })
+    }
+    searchParams.set('location[directory]', directory)
+  }
   const controller = new AbortController()
   streams.set(controller, device.id)
   res.on('close', () => controller.abort())
   try {
-    const response = await fetch(`${origin}${route}${projects || health ? '' : search}`, {
+    const response = await fetch(`${origin}${route}${projects || health ? '' : '?' + searchParams}`, {
       method: projects ? 'GET' : req.method, redirect: 'error', signal: controller.signal,
       headers: {
         authorization,
@@ -180,6 +218,16 @@ const handle = async (req, res) => {
       await response.body?.cancel()
       return reply(response.ok ? 200 : 503, { healthy: response.ok })
     }
+    if (route === '/api/session' && req.method === 'GET' && response.ok) {
+      return reply(200, sessionPage(await response.json(), req.headers['x-openchamber-roots-only'] === '1'))
+    }
+    if (route === '/api/config') {
+      if (!response.ok) {
+        await response.body?.cancel()
+        return reply(response.status, { error: 'Workspace configuration unavailable' })
+      }
+      return reply(200, phoneConfig(await response.json()))
+    }
     if (projects && response.ok) {
       const index = await projectIndex(await response.json(), controller.signal)
       if (pathname === '/api/config/settings') {
@@ -188,9 +236,17 @@ const handle = async (req, res) => {
       if (req.method === 'GET') {
         return reply(200, await index.worktrees(searchParams.get('directory')))
       }
-      const { directories } = await readBody(req)
-      if (!Array.isArray(directories) || directories.length > 100 || directories.some(d => typeof d !== 'string')) {
+      const input = await readBody(req)
+      const stats = pathname === '/api/fs/directory-stats'
+      const directories = stats ? input.paths : input.directories
+      if (!Array.isArray(directories) || directories.length > 200 || directories.some(d => typeof d !== 'string')) {
         return reply(400, {})
+      }
+      if (stats) {
+        return reply(200, { results: directories.map(index.stat) })
+      }
+      if (pathname === '/api/git/projects') {
+        return reply(200, { projects: directories.map(index.repository) })
       }
       const rows = []
       for (const directory of new Set(directories)) {

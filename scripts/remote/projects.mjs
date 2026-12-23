@@ -28,6 +28,8 @@ const list = async (directory, signal) => {
 export const projectIndex = async (records, signal) => {
   const projects = new Map()
   const aliases = new Map()
+  const repositories = new Set()
+  const directories = new Map()
   for (const { canonical, name, id } of records) {
     signal.throwIfAborted()
     if (!canonical || !isAbsolute(canonical) || canonical === '/' || id === 'global') {
@@ -40,6 +42,10 @@ export const projectIndex = async (records, signal) => {
     const git = await lstat(join(directory, '.git')).catch(() => undefined)
     const entries = git?.isFile() ? await list(directory, signal).catch(() => []) : []
     const path = entries[0]?.path || directory
+    directories.set(canonical, directory)
+    directories.set(directory, directory)
+    directories.set(path, path)
+    if (git) { repositories.add(path) }
     aliases.set(canonical, path)
     aliases.set(directory, path)
     if (!projects.has(path) || path === directory) {
@@ -50,6 +56,13 @@ export const projectIndex = async (records, signal) => {
   }
   return {
     projects: [...projects.values()],
+    stat: path => directories.has(path)
+      ? { path, isDirectory: true, realPath: directories.get(path) }
+      : { path, isDirectory: false, reason: 'unknown' },
+    repository: directory => {
+      const root = aliases.get(directory) || directory
+      return repositories.has(root) ? { directory, root, isGitRepository: true } : { directory, isGitRepository: false }
+    },
     worktrees: async directory => {
       const root = aliases.get(directory) || directory
       if (!projects.has(root)) {
