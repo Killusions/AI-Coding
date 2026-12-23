@@ -36,7 +36,7 @@ pub use host::{
 };
 pub use jobs::{SettingsJob, SettingsReply, SettingsRequest, apply_reply, execute_request};
 pub use preferences::{PreferenceKey, PreferenceRow};
-pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, SOUNDS, Sounds, StartIn, TimelineWidth, TitlebarPosition, Worktree};
+pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, SOUNDS, Sounds, StartIn, TimelineWidth, TitlebarPosition, Worktree, WorktreeBase};
 pub use types::{
     CODE_FONTS, DockPlacement, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, Font, NotifyKind, NotifyKinds, ReduceMotion, Renderer, RendererOverride, Scheme, ScreenReaderMode, TERMINAL_FONTS, TabLayout,
     TerminalMarkShell, TextRenderer, UI_FONTS, ZOOM_LEVELS, ZOOM_MAX, ZOOM_MIN, clamp_font_size, css_family, custom_name, font_index, matches_font_name, step_zoom,
@@ -140,6 +140,7 @@ pub struct Settings {
     pub start_in: StartIn,
     /// Which checkout of the current project a new session uses (`workspaces.worktree`).
     pub worktree: Worktree,
+    pub worktree_base: WorktreeBase,
     /// Where each project's last session started: "default" for main or a worktree directory.
     /// Older versions recorded only "workspace" for a worktree.
     pub last_used: BTreeMap<String, String>,
@@ -234,6 +235,7 @@ impl Default for Settings {
             language: None,
             start_in: StartIn::default(),
             worktree: Worktree::default(),
+            worktree_base: WorktreeBase::default(),
             last_used: BTreeMap::new(),
             follow_up: FollowUp::default(),
             pinch_zoom: false,
@@ -322,7 +324,7 @@ impl Settings {
         m.insert("sharedSidePanel".into(), json!(self.shared_side_panel));
         m.insert("terminal".into(), json!({ "optionAsMeta": self.terminal_option_meta, "marks": self.terminal_marks, "leaderKey": self.terminal_leader_key }));
         m.insert("language".into(), json!(self.language));
-        m.insert("workspaces".into(), json!({ "startIn": self.start_in.name(), "worktree": self.worktree.name(), "lastUsed": self.last_used }));
+        m.insert("workspaces".into(), json!({ "startIn": self.start_in.name(), "worktree": self.worktree.name(), "worktreeBase": self.worktree_base.name(), "lastUsed": self.last_used }));
         m.insert("followUpBehavior".into(), json!(self.follow_up.name()));
         m.insert("pinchZoom".into(), json!(self.pinch_zoom));
         m.insert("spellcheck".into(), json!(self.spellcheck));
@@ -393,6 +395,7 @@ impl Settings {
             terminal_leader_key: parse_leader_key(v["terminal"]["leaderKey"].as_str()),
             language: v["language"].as_str().filter(|l| opencode_i18n::locales().iter().any(|locale| locale.id() == *l)).map(str::to_owned),
             start_in: StartIn::parse(v["workspaces"]["startIn"].as_str()),
+            worktree_base: WorktreeBase::parse(v["workspaces"]["worktreeBase"].as_str()),
             worktree: match v["workspaces"]["worktree"].as_str() {
                 Some(name) => Worktree::parse(Some(name)),
                 None => Worktree::migrate(v["workspaces"]["defaultDestination"].as_str()),

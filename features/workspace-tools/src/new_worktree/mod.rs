@@ -40,6 +40,7 @@ pub trait NewWorktreeHost {
     fn touch_project(&mut self, id: &str);
 
     fn checkout_branch(&self, _dir: &str) -> Option<&str> { None }
+    fn default_worktree_base(&self) -> Option<&str> { None }
     fn enqueue_branch_dir(&mut self, _directory: String) {}
     fn settings_open(&self) -> bool { false }
     fn project_switcher_open(&self) -> bool { false }
@@ -57,7 +58,7 @@ pub trait NewWorktreeHost {
 #[derive(Default)]
 pub struct NewWorktree {
     /// Drafts that start in a new worktree, by tab id, with the branch picked to start it from
-    /// (`None`: the checkout's current branch).
+    /// (`None`: use the worktree base preference).
     drafts: HashMap<String, Option<String>>,
     /// Each project's worktree inventory (`/api/worktree`), its own checkout left out.
     listed: HashMap<String, path::Directories>,
@@ -257,10 +258,10 @@ pub fn source_dir(host: &dyn NewWorktreeHost) -> &str {
     host.draft_project().map_or_else(|| host.draft_dir(), |p| p.directory.as_str())
 }
 
-/// The branch the open draft's new worktree starts from, once one is picked.
+/// An explicit branch takes precedence over the current preference.
 pub fn draft_base(host: &dyn NewWorktreeHost) -> Option<&str> {
     let id = host.draft_id()?;
-    host.new_worktree().drafts.get(id)?.as_deref()
+    host.new_worktree().drafts.get(id)?.as_deref().or_else(|| host.default_worktree_base())
 }
 
 pub fn set_draft_base(host: &mut dyn NewWorktreeHost, base: Option<String>) {
@@ -271,7 +272,7 @@ pub fn set_draft_base(host: &mut dyn NewWorktreeHost, base: Option<String>) {
 }
 
 /// New worktree in the location dialog: the session will start in a new worktree of
-/// `project`, from its checkout's current branch.
+/// `project`, using the default base unless the user picks a branch.
 pub fn choose_new_worktree(host: &mut dyn NewWorktreeHost, project: &str, directory: String) {
     host.update_draft_dir(directory);
     host.mark_worktree_onboarding_used();

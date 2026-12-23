@@ -58,20 +58,22 @@ module.exports = plugin.defineWindow((ctx) => {
                 if (!scratch.ok || !directory) { throw new Error("Cannot create scratch directory"); }
                 body.location.directory = directory;
             } else if (parent.projectId && parent.projectId !== "global") {
+                const preferred = strategy?.type === "worktree" && !strategy.baseRef && strategy.startFromOrigin === undefined
+                    ? Sessions.WorktreeBase() : undefined;
                 const location = await Server.RequestAsync("GET", "/api/location", null, options);
                 const project = (location.json?.data || location.json)?.project;
                 const root = project?.canonical || project?.directory;
                 if (!location.ok || !root) { throw new Error("Could not resolve the project root"); }
                 body.location.directory = root;
                 if (strategy?.type === "worktree") {
-                    let branch = strategy.baseRef;
+                    let branch = strategy.baseRef || preferred;
                     if (!branch) {
                         const vcs = await Server.RequestAsync("GET", "/api/vcs", null, { ...options, directory: root });
                         const refs = (vcs.json?.data || vcs.json)?.branch;
                         branch = refs?.default || refs?.current;
                         if (!branch) { throw new Error("Select a base branch for the worktree"); }
                     }
-                    if (strategy.startFromOrigin !== false && !strategy.baseRef?.startsWith("origin/") && Server.IsLocal()) {
+                    if (!preferred && strategy.startFromOrigin !== false && !strategy.baseRef?.startsWith("origin/") && Server.IsLocal()) {
                         const process = ctx.GetService("Process");
                         const origin = await process.RunAsync({ program: "/usr/bin/git", cwd: root, args: ["remote", "get-url", "origin"], timeout: 5 });
                         if (origin.ok && (!strategy.baseRef || strategy.startFromOrigin)) { branch = `origin/${branch}`; }

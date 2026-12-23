@@ -8,10 +8,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 pub use opencode_plugin_runtime::js::encode_uri;
-use opencode_plugin_runtime::js::{
-    Resource, approx_fetched_bytes, evict_resources_lru, next_resource_tick, resource_value,
-    split_items, version_hash,
-};
+use opencode_plugin_runtime::js::{Resource, approx_fetched_bytes, evict_resources_lru, next_resource_tick, resource_value, split_items, version_hash};
 use opencode_plugin_runtime::bindings::{
     Encoded, HostHandle, TypedCompleter, TypedVal, TypedVec,
     services::{server as server_binding, sessions as sessions_binding},
@@ -148,6 +145,12 @@ fn sessions(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             let id = arg_str(ctx, args, 0)?;
             crate::rune_mcp::revoke_thread(&id);
             Ok(Val::bool(true))
+        });
+    }
+    if window && vmx.half.is_builtin_or_override("delegation") {
+        method(ctx, obj, "WorktreeBase", |ctx, _| {
+            let base = with_app("Sessions.WorktreeBase", |app| Ok(app.settings.worktree_base.branch()))?;
+            Ok(base.map_or(Val::UNDEFINED, |branch| ctx.new_str(branch)))
         });
     }
     if !window && vmx.half.id.as_ref() == "forge" && vmx.half.tier == opencode_plugin_runtime::sources::Tier::Bundled {

@@ -634,6 +634,7 @@ pub(super) fn move_session(s: &mut App, sid: &str, dir: &str, project: Option<&s
     if pick != "move-new" && base.is_none() && target.is_none() {
         return;
     }
+    let base = base.or_else(|| s.settings.worktree_base.branch().map(str::to_owned));
     s.job_async(move |srv| async move {
         let (project_id, moved) = match target {
             Some(t) => (project.unwrap_or_default(), srv.move_session(&sid, &t).await.map(|_| None)),

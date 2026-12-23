@@ -101,6 +101,20 @@ choice! {
     Worktree { Default => "default", "rune.settings.newSession.worktree.default", New => "new", "rune.settings.newSession.worktree.new", LastUsed => "last-used", "rune.settings.newSession.worktree.lastUsed" } default Default
 }
 
+choice! {
+    WorktreeBase {
+        Automatic => "auto", "rune.settings.worktreeBase.auto",
+        Origin => "origin/main", "rune.settings.worktreeBase.origin",
+        Local => "main", "rune.settings.worktreeBase.local",
+    } default Automatic
+}
+
+impl WorktreeBase {
+    pub fn branch(self) -> Option<&'static str> {
+        (self != Self::Automatic).then(|| self.name())
+    }
+}
+
 impl Worktree {
     /// The setting this replaced (`workspaces.defaultDestination`): only an explicit New
     /// worktree carries over, since Last used was written for everyone as the old default.

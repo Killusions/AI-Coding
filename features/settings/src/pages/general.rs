@@ -142,6 +142,11 @@ pub(crate) const MAIN_PREFERENCES: &[PreferenceRow] = &[
         .search_description(key!("rune.settings.newSession.worktree.defaultDescription"))
         .keywords("worktree workspace checkout new last used")
         .visible(|st, _| st.start_in == StartIn::Project),
+    gen_choice::<crate::WorktreeBase>(
+        "settings-worktree-base", "settings-worktree-base-select",
+        key!("rune.settings.worktreeBase.title"), RowDescription::Static(key!("rune.settings.worktreeBase.description")),
+        |s| s.worktree_base.name(), |x, id| x.worktree_base = crate::WorktreeBase::parse(Some(id)),
+    ).keywords("git worktree base branch origin/main local main"),
     gen_switch_host("settings-auto-accept-permissions", "auto-accept-switch", key!("command.permissions.autoaccept.enable"), key!("settings.permissions.autoAccept.default.description"), |s| s.auto_accept, |s, on| s.set_auto_accept(on))
         .keywords("permissions approve allow auto accept default"),
     gen_switch("settings-show-custom-agents", "show-agent", key!("settings.general.row.showCustomAgents.title"), key!("settings.general.row.showCustomAgents.description"), |s| s.show_agent, |x, on| x.show_agent = on)

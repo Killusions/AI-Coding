@@ -124,7 +124,7 @@ pub(in super::super) fn pending_draft_base(s: &App) -> Option<&str> {
         .drafts_mirror
         .iter()
         .find(|((srv, did), d)| srv == server && did == id && d.server_origin.matches_active(s))
-        .and_then(|(_, d)| d.base.as_deref())
+        .and_then(|(_, d)| d.base.as_deref().or_else(|| s.settings.worktree_base.branch()))
 }
 
 pub(in super::super) fn worktrees_listed_unloaded(

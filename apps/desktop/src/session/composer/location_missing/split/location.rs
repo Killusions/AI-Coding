@@ -410,9 +410,10 @@ fn run_create(s: &mut App, subject: &Subject, attempt: Attempt) {
     if !s.live() || !same_peer_key(&server, s.checkout.active_untracked()) {
         return fail_later(s, server, session, attempt);
     }
+    let base = s.settings.worktree_base.branch();
     s.job_async(move |srv| async move {
         let made = match checkout.as_ref() {
-            Some((project, from)) => srv.create_worktree(project, from, None).await,
+            Some((project, from)) => srv.create_worktree(project, from, base).await,
             None => Err(WireError::new(
                 "POST",
                 "/api/worktree",

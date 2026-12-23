@@ -85,6 +85,10 @@ fn send_request_live(s: &App, req: Request) {
 }
 
 impl NewWorktreeHost for App {
+    fn default_worktree_base(&self) -> Option<&str> {
+        self.settings.worktree_base.branch()
+    }
+
     fn new_worktree(&self) -> &NewWorktree {
         nw(self)
     }
