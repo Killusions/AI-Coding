@@ -656,9 +656,11 @@ impl CodeDocState {
         if select {
             self.set_selection(Some(FileLineSelection { start: clamped, end: clamped }));
         }
-        let top_line = clamped.saturating_sub(3).max(1);
+        let mut band = String::new();
+        self.emit_band_key(((clamped - 1) / BAND_LINES) as usize, &mut |k| band.push_str(k));
         tx.instant();
-        tx.scroll_to_y(scroll_key.to_owned(), (top_line - 1) as f32 * LINE_H);
+        tx.scroll_center_in_instant(scroll_key, band);
+        tx.scroll_center_in_instant(scroll_key, format!("cl{clamped}"));
     }
 
     /// [`Self::scroll_to_line`] at `start`, selecting `start..=end`.

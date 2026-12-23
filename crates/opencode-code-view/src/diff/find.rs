@@ -196,7 +196,12 @@ impl DiffDocState {
             self.find.rev = self.find.rev.wrapping_add(1);
             state_ops::invalidate_highlights(&mut self.state);
         }
-        let ((f, side, line), _) = self.find.hits[next].0;
+        self.reveal_match(tx);
+    }
+
+    pub fn reveal_match(&mut self, tx: &mut Tx) {
+        let Some(hit) = self.find.hits.get(self.find_index()) else { return };
+        let ((f, side, line), _) = hit.0;
         tx.instant();
         state_ops::scroll_to_line(&mut self.state, f as usize, LineRef::new(side, line), tx);
     }

@@ -154,7 +154,7 @@ module.exports = plugin.defineWindow((ctx) => {
         },
     });
 
-    const search = require("./search").register(ctx, { Sessions, Workspace, Layout });
+    const search = require("./search").register(ctx, { Sessions, Workspace, Layout, editor: env.editor });
     ctx.AddCommand({
         id: "search", title: "Search files", group: I18n.T("command.category.view"),
         section: "session", requiresSession: true, run: () => search(),

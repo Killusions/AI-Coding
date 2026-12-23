@@ -188,7 +188,7 @@ pub(crate) fn open_file_spec(
                 }
                 return;
             }
-            if in_tool {
+            if in_tool || lines.is_some() {
                 // Tool-scoped non-preview open (e.g. non-HTML, line-ranged, or older engine):
                 // open strictly in Files source viewer so it can never mint a non-agent preview.
                 s.open_workspace_file_source(&sid, &path, preview, lines, false, tx);

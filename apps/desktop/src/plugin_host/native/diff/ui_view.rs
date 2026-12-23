@@ -150,7 +150,11 @@ pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, args: crate::files
                 edit: diff_find_input,
                 changed: |s, sid, tx| {
                     tx.instant();
-                    with_review_mut(s, sid, |sr| { sr.diffs.sync_find_query(); });
+                    with_review_mut(s, sid, |sr| {
+                        if sr.diffs.sync_find_query() {
+                            sr.diffs.reveal_match(tx);
+                        }
+                    });
                 },
                 step: |s, sid, forward, tx| {
                     with_review_mut(s, sid, |sr| {

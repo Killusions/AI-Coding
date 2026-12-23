@@ -125,6 +125,12 @@ impl CodeDocState {
     pub fn match_count(&self) -> usize { self.matches.len() }
     pub fn active_match_index(&self) -> usize { self.find.active() }
 
+    pub fn reveal_match(&mut self, scroll_key: &str, tx: &mut Tx) {
+        if let Some(hit) = self.matches.get(self.find.active()) {
+            self.scroll_to_line(scroll_key, hit.line, false, tx);
+        }
+    }
+
     pub fn step_match(&mut self, scroll_key: &str, forward: bool, tx: &mut Tx) {
         #[cfg(target_arch = "wasm32")]
         {

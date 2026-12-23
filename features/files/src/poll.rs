@@ -326,7 +326,10 @@ pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
             if let Some((sid, path)) = shown.as_ref()
                 && let Some(doc) = sessions.get_mut(sid).and_then(|ws| ws.docs.get_mut(path))
             {
-                changed |= doc.sync_find_query();
+                if doc.sync_find_query() {
+                    doc.reveal_match(&format!("file-code-{sid}-{path}-scroll"), tx);
+                    changed = true;
+                }
             }
         }
         if sync_rendered

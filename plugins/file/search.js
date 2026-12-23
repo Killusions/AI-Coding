@@ -1,6 +1,6 @@
 const ui = require("@opencode/ui");
 
-exports.register = (ctx, { Sessions, Workspace, Layout }) => {
+exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     const Process = ctx.GetService("Process");
     const Server = ctx.GetService("Server");
     const query = ctx.CreateEditor("");
@@ -43,9 +43,16 @@ exports.register = (ctx, { Sessions, Workspace, Layout }) => {
             if (state === pending) { show({ phase: "error", note: String(error) }); }
         }
     }
+    function reveal(index) {
+        const hit = state.hits[index];
+        const { id, directory } = state.request;
+        show({ ...state, phase: "results", selected: index });
+        Workspace.OpenFile(id, hit.path, { startLine: hit.line, endLine: hit.line });
+        return editor.reveal({ sessionId: id, directory }, hit);
+    }
     function move(delta) {
         if (state.phase !== "results" || !state.hits.length || !current(state.request)) { return; }
-        show({ ...state, selected: (state.selected + delta + state.hits.length) % state.hits.length });
+        return reveal((state.selected + delta + state.hits.length) % state.hits.length);
     }
     async function replace(all) {
         if (!["results", "confirm"].includes(state.phase) || !state.hits.length || !current(state.request) || !Server.CanWrite()) { return; }
@@ -116,14 +123,26 @@ exports.register = (ctx, { Sessions, Workspace, Layout }) => {
             for (let i = page; i < Math.min(page + 50, hits.length); i++) {
                 const hit = hits[i];
                 const label = `${hit.path}:${hit.line}`;
-                rows.push(ui.col({ key: `files-result-${i}`, w: "full", pad: 6, radius: 5, role: "button", label,
+                if (i === page || hits[i - 1].path !== hit.path) {
+                    const split = hit.path.lastIndexOf("/") + 1;
+                    rows.push(ui.row({ w: "full", px: 6, py: 8, gap: 8, align: "center" }, [
+                        ui.text(hit.path.slice(split), { size: 13, weight: "medium", color: "text-strong", noWrap: true, fadeOut: true }),
+                        ui.text(hit.path.slice(0, split), { size: 12, color: "text-muted", noWrap: true, fadeOut: true, shrink: true }),
+                    ]));
+                }
+                const snippet = { mono: true, size: 12, lineHeight: 18, noWrap: true, fadeOut: true };
+                rows.push(ui.row({ key: `files-result-${i}`, w: "full", px: 6, py: 5, radius: 5, align: "center", role: "button", label,
                     fill: i === state.selected ? "surface-3" : undefined,
                     onPress() {
-                        if (state.hits !== hits || !current(state.request)) { return; }
-                        show({ ...state, phase: "results", selected: i });
-                        Workspace.OpenFile(props.sessionId, hit.path, { startLine: hit.line, endLine: hit.line });
+                        if (busy() || state.hits !== hits || !current(state.request)) { return; }
+                        return reveal(i);
                     },
-                }, [ui.text(label, { size: 12, color: "text-muted", fadeOut: true }), ui.text(hit.preview, { mono: true, fadeOut: true })]));
+                }, [
+                    ui.text(String(hit.line), { ...snippet, w: 48, color: "text-muted" }),
+                    ui.text(hit.before, { ...snippet, shrink: true, color: "text-muted" }),
+                    ui.text(hit.focus || "│", { ...snippet, color: "text-interactive", weight: "medium" }),
+                    ui.text(hit.after, { ...snippet, shrink: true, minW: 0, color: "text-muted" }),
+                ]));
             }
             const status = state.phase === "searching" ? "Searching…" : state.phase === "writing" ? "Replacing…"
                 : state.phase === "error" ? state.note : visible ? [state.note, hits.length ? `${state.selected + 1} / ${hits.length}` : "No matches",
@@ -137,8 +156,8 @@ exports.register = (ctx, { Sessions, Workspace, Layout }) => {
                 ui.row(row, [toggle("ignored", "Include ignored"), ui.spacer(), button("find", "Search", () => find(), !query.Text())]),
                 ui.text(status, { size: 12, color: "text-muted" }),
                 ui.col({ key: `files-hits-${page}`, w: "full", grow: 1, minH: 0, scrollY: true }, rows),
-                ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => move(-50), !page),
-                    button("more", "Next 50", () => move(page + 50 - state.selected), page + 50 >= hits.length)])] : []),
+                ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => show({ ...state, selected: page - 50 }), !page),
+                    button("more", "Next 50", () => show({ ...state, selected: page + 50 }), page + 50 >= hits.length)])] : []),
             ]);
         },
     });

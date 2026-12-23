@@ -184,7 +184,7 @@ pub(super) fn build(
     }
 
     let gutter_key = format!("code-field-gutter-{plugin}-{index}");
-    let scroll_key = format!("code-field-scroll-{plugin}-{index}");
+    let scroll_key = a.string("key").map(str::to_owned).unwrap_or_else(|| format!("code-field-scroll-{plugin}-{index}"));
 
     if !disabled && !read_only {
         let edit_plugin = plugin.clone();
@@ -224,11 +224,30 @@ pub(super) fn build(
         let (nums, digits) = gutter_numbers(lines);
         let gutter_w = (digits as f32 * 8.0 + 16.0).max(36.0);
         let gutter_font = TextStyle::new(13.0, 440.0).mono().lh(line_height).features("'tnum' 1");
-        let gutter = col()
+        let mut gutter = col()
             .key(gutter_key)
             .w(gutter_w)
             .pr(8.0)
             .child(text(nums).font(gutter_font).color(p.faint).a11y_hidden());
+        if let Some(reveal) = a.number("diffReveal") {
+            let (start, end) = edit.range();
+            if !edit.focused && start < end {
+                input = input.text_highlight(rune::TextHighlight::new(start..end, p.accent.alpha(0.4)));
+            }
+            let key = scroll_key.clone();
+            let prefix = &edit.text[..start];
+            let line = prefix.bytes().filter(|&b| b == b'\n').count();
+            let column = prefix.rsplit('\n').next().unwrap_or_default().chars().count();
+            let position = std::cell::Cell::new(Some((line, column)));
+            gutter = gutter.key(format!("file-position-{reveal}")).on_layout_tx(
+                move |_: &mut App, _, tx: &mut Tx| {
+                    let Some((line, column)) = position.take() else { return };
+                    tx.instant();
+                    tx.scroll_to_y(key.clone(), line.saturating_sub(5) as f32 * line_height);
+                    tx.scroll_to_x(key.clone(), column.saturating_sub(20) as f32 * 8.0);
+                },
+            );
+        }
         let divider = el().w(1.0).fill(p.border_muted);
         row().w_full().gap(10.0).child(gutter).child(divider).child(input)
     } else {

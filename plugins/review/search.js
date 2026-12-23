@@ -43,7 +43,12 @@ exports.create = (ctx, env) => {
         refresh();
     }
     function search(action) {
-        if (env.edit.phase !== "editing" || !query.Text()) {
+        if (env.edit.phase !== "editing") {
+            return;
+        }
+        if (!query.Text()) {
+            status = "";
+            refresh();
             return;
         }
         const text = editor.Text();
@@ -104,14 +109,14 @@ exports.create = (ctx, env) => {
             search("next");
             return;
         } else {
-            const hit = action === "prev" ? previous || last : next || first;
+            const hit = action === "first" ? first : action === "prev" ? previous || last : next || first;
             editor.SetSelectionUtf16(hit.start, hit.stop);
             env.edit.reveal = (env.edit.reveal || 0) + 1;
-            editor.Focus();
             status = `${hit.index} / ${count}`;
         }
         refresh();
     }
+    query.Changed.Connect(() => search("first"));
     query.Submitted.Connect(() => search("next"));
     replacement.Submitted.Connect(() => search("replace"));
     line.Submitted.Connect(jump);
@@ -143,8 +148,8 @@ exports.create = (ctx, env) => {
             return [ui.row(row, [field(line, "line", "Line number"), info, button("go", "Go", jump), close])];
         }
         return [ui.row(row, [field(query, "query", "Find"), info,
-            button("case", "Aa", () => { sensitive = !sensitive; status = ""; refresh(); }, sensitive),
-            button("regex", ".*", () => { regex = !regex; status = ""; refresh(); }, regex),
+            button("case", "Aa", () => { sensitive = !sensitive; search("first"); refresh(); }, sensitive),
+            button("regex", ".*", () => { regex = !regex; search("first"); refresh(); }, regex),
             button("prev", "↑", () => search("prev")), button("next", "↓", () => search("next")), close]),
         ui.row(row, [field(replacement, "replacement", "Replace"), button("one", "Replace", () => search("replace")), button("all", "Replace all", () => search("all"))])];
     }

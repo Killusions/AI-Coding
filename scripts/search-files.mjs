@@ -52,9 +52,14 @@ function search(re) {
                 if (text[cursor++] === "\n") { line++; }
             }
             hash ??= digest(text);
-            const from = Math.max(start - 48, text.lastIndexOf("\n", start - 1) + 1);
-            const preview = text.slice(from, start + 100).split("\n", 1)[0].trim();
-            hits.push({ path, hash, start, line, preview });
+            const stop = start + match[0].length;
+            const left = text.slice(Math.max(0, start - 80), start).split("\n").pop().trimStart();
+            const right = text.slice(stop, stop + 96).split(/\r?\n/, 1)[0];
+            const prefix = Array.from(left);
+            const matched = Array.from(match[0].slice(0, 80).replace(/\r?\n/g, " ↵ "));
+            const before = prefix.length > 24 ? `…${prefix.slice(-23).join("")}` : left;
+            const focus = matched.length > 40 ? `${matched.slice(0, 39).join("")}…` : matched.join("");
+            hits.push({ path, hash, start, stop, line, before, focus, after: right });
         }
     }
     return { hits, skipped };

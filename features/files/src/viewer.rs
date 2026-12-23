@@ -565,7 +565,9 @@ fn on_find_changed(host: &mut dyn FilesHost, at: &str, tx: &mut Tx) {
         && w.shown_diagram(path).is_none()
         && let Some(d) = w.docs.get_mut(path)
     {
-        d.sync_find_query();
+        if d.sync_find_query() {
+            d.reveal_match(&format!("file-code-{sid}-{path}-scroll"), tx);
+        }
     }
     markdown::sync_rendered_find(host, sid, path, tx);
 }
