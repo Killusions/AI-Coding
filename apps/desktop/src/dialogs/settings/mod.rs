@@ -356,7 +356,13 @@ impl SettingsHost for App {
     }
 
     fn plugin_page_view(&self, p: &Pal, id: &str) -> Option<(String, String, El, Option<El>)> {
-        split::plugin_page_view(self, p, id)
+        let (title, description, mut body, actions) = split::plugin_page_view(self, p, id)?;
+        if id == "pairing.pairing" && let Some(remote) = self.remote_access_section(p) {
+            body = rune::col().w_full().gap(24.0)
+                .child(remote)
+                .child(pages::section(p, "opencode-devices", Some("OpenCode app only"), body));
+        }
+        Some((title, description, body, actions))
     }
 
     fn plugin_sections_for_page(&self, p: &Pal, page_id: &str) -> Vec<El> {

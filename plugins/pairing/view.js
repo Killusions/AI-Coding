@@ -15,10 +15,10 @@ const ALERT = Object.freeze({
 function pairRow(v, disabled, ctrl) {
     const I18n = ctrl.I18n;
     return ui.settingsRow(
-        { id: "pairing", title: I18n.T("pair.title"), description: I18n.T("pair.description") },
+        { id: "pairing", title: "Pair an OpenCode device", description: "For the OpenCode app. For OpenChamber, use Pair phone above." },
         ui.button({
             key: "settings-pair-device",
-            text: I18n.T("pair.open"),
+            text: "Pair OpenCode",
             variant: "neutral",
             disabled,
             onPress: () => {
@@ -53,7 +53,7 @@ function render(v, ctrl) {
             ui.settingsRow(
                 {
                     id: "settings-remote-access",
-                    title: I18n.T("remote.title"),
+                    title: "OpenCode remote access",
                     description: I18n.T("remote.description"),
                 },
                 ui.switch({

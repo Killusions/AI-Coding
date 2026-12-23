@@ -70,12 +70,12 @@ module.exports = plugin.defineWindow((ctx) => {
         id: "pairing",
         icon: "pair",
         title: "Linked devices",
-        description: I18n.T("description"),
+        description: "Connect your phone with OpenChamber using Private Relay.",
         entries: [
-            { id: "pairing", title: I18n.T("title"), keywords: "pair device qr phone remote" },
+            { id: "pairing", title: "Pair phone with OpenChamber", keywords: "pair device qr phone remote private relay" },
             {
                 id: "settings-remote-access",
-                title: I18n.T("remote.title"),
+                title: "OpenCode remote access",
                 description: I18n.T("remote.description"),
                 keywords: "internet tunnel opentunnel",
             },

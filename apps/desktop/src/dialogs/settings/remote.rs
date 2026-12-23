@@ -221,7 +221,7 @@ pub(super) fn section(s: &App, p: &Pal) -> El {
         p,
         "phone-access",
         &format!("OpenChamber · {label}"),
-        "Paired phones can read local threads, send prompts and approve actions through Private Relay. Turning off removes all devices.",
+        "In OpenChamber, tap Scan QR code. Paired phones can read threads, send prompts and approve actions. Turning off removes all devices.",
         controls,
     )];
     if let Some(qr) = link.and_then(opencode_plugin_runtime::qr::encode) {
@@ -274,7 +274,7 @@ pub(super) fn section(s: &App, p: &Pal) -> El {
     pages::section(
         p,
         "settings-remote",
-        Some("Remote access"),
+        Some("OpenChamber · Private Relay"),
         list(p, "phone-devices", rows),
     )
 }
