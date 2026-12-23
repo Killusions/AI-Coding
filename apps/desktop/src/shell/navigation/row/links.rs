@@ -244,7 +244,11 @@ pub(crate) fn badges(p: &Pal, server: &opencode_kit::servers::ServerKey, id: &st
                 .on_press(move |s: &mut App, tx: &mut Tx| {
                     use crate::session_menu::SessionMenuHost as _;
                     s.open_session(&server, &sid, tx);
-                    crate::plugin_host::panels::open_entry(s, "forge", "linked-items", crate::panels::SessionPane::Side, tx);
+                    let key = crate::panels::panel_key("forge", "linked-items");
+                    crate::panels::PanelsHost::on_side_tab_selected(s, &key);
+                    s.show_pane_tab(tx, |s| {
+                        s.show_side_tab(&sid, &key, Some(crate::panels::SessionPane::Side));
+                    });
                 }),
         );
     }
