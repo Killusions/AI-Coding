@@ -1,5 +1,7 @@
 # Third-Party Notices
 
+The macOS bundle includes OpenCode CLI 2.6.7 and the Private Relay transport from [OpenChamber](https://github.com/openchamber/openchamber) 2.11.2 (MIT, Copyright (c) 2025 Bohdan Triapitsyn). The licenses for ws and Zod ship alongside those packages.
+
 AI Coding (Beta) is based on the Rust/Rune desktop client from [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/v2.6.7/packages/desktop) and [Rune](https://github.com/anomalyco/rune). It includes work from [T3 Code](https://github.com/pingdotgg/t3code) and the `terminaste-core` and `terminaste-pty` crates from [Terminaste](https://github.com/Killusions/terminaste). The [MIT license](LICENSE) includes their copyright notices.
 
 The macOS bundle includes Node.js and its terms in `Contents/Resources/Node-LICENSE.txt`. Rune's syntax highlighter uses `@pierre/highlights` 0.7.0, translated from WebAssembly to Rust, under Apache-2.0 (license text in section 3).

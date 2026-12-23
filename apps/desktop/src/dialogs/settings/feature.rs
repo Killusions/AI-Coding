@@ -352,6 +352,8 @@ impl Feature<App> for SettingsFeature {
         );
         use crate::tick::stage;
         #[cfg(target_os = "macos")]
+        builder.register_slot(&super::remote::SEEN).schedule(stage::INGEST_LOCAL, "settings.remote", |s, _, _| super::remote::poll(s));
+        #[cfg(target_os = "macos")]
         builder.schedule(stage::INGEST_LOCAL, "settings.computer_use", |s, _, _| {
             s.settings_open() && pages::computer_use::poll(s)
         });

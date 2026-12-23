@@ -3,6 +3,8 @@
 pub use opencode_feature_settings::*;
 
 mod feature;
+#[cfg(target_os = "macos")]
+mod remote;
 pub(crate) mod split;
 mod updater_fallback;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
@@ -135,6 +137,10 @@ pub(crate) static SETTINGS_SCREEN: opencode_kernel::Slot<SettingsScreen> = openc
 pub(crate) static SETTINGS_PAGES: opencode_kernel::Slot<pages::State> = opencode_kernel::Slot::new();
 
 impl SettingsHost for App {
+    #[cfg(target_os = "macos")]
+    fn remote_access_section(&self, p: &Pal) -> Option<El> {
+        Some(remote::section(self, p))
+    }
     crate::kernel::impl_app_field_methods!(settings => get: settings, mut: settings_mut -> Settings);
     crate::kernel::impl_app_slot_methods!(SETTINGS_PAGES => get: settings_pages, mut: settings_pages_mut -> pages::State);
     crate::kernel::delegate_app_host_methods!(

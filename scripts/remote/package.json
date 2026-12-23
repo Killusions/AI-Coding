@@ -1,0 +1,9 @@
+{
+  "name": "ai-coding-remote",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  }
+}

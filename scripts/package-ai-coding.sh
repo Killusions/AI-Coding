@@ -40,6 +40,7 @@ if [[ -n ${T3CODE_BUNDLE_CUA_DRIVER:-} ]]; then
 fi
 node_bin=$(node -p process.execPath)
 cp -L "$node_bin" "$helpers/node"
+bash scripts/remote/package.sh "$app/Contents/Resources/remote"
 node_license="$(dirname "$node_bin")/../LICENSE"
 if [[ -f "$node_license" ]]; then
     cp "$node_license" "$app/Contents/Resources/Node-LICENSE.txt"

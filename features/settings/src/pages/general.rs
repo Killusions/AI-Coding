@@ -299,7 +299,11 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     // background plugin updates (e.g. `plugin:updater`) rebuild only their own small card.
     let general = rune::region_with("settings-general-section", general_inputs, || build_general_section(s, p));
     let timeline = rune::region_with("settings-timeline-section", shared_inputs, || super::timeline::section(s, p));
-    general_page_frame(p, general, timeline, s.plugin_sections_for_page(p, "general"), help_feedback_link::<H>(p))
+    let mut sections = s.plugin_sections_for_page(p, "general");
+    if let Some(remote) = s.remote_access_section(p) {
+        sections.insert(0, remote);
+    }
+    general_page_frame(p, general, timeline, sections, help_feedback_link::<H>(p))
 }
 
 #[inline(never)]
