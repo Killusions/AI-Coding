@@ -21,6 +21,7 @@ Install [OpenCode](https://opencode.ai/docs/) and connect your provider first. A
 
 ```sh
 brew tap killusions/ai-coding https://github.com/Killusions/ai-coding
+brew trust --cask killusions/ai-coding/ai-coding
 brew install --cask killusions/ai-coding/ai-coding
 ```
 
