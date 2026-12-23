@@ -609,7 +609,7 @@ fn grid_row(
 pub(super) fn cell_fg_color(cell: &RenderedCell) -> Color {
     let c = cell.fg.to_rune();
     if cell.flags.contains(CellFlags::FAINT) {
-        c.alpha(0.55)
+        c.alpha(0.6)
     } else {
         c
     }

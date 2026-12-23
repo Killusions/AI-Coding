@@ -77,6 +77,8 @@ pub fn launch_inputs(host: &dyn TerminalSurfaceHost, srv: &Server) -> Launch {
 /// `WSLENV` carrying `COLORTERM` into WSL. Also the server's shell when this had to ask for it
 /// (`GET /api/config/shell`), for the host to keep: so not on the UI thread.
 pub async fn launch(srv: &Server, l: &Launch, create: TerminalCreate, command: Option<String>, args: Vec<String>) -> (TerminalCreate, Option<Option<String>>) {
+    #[cfg(unix)]
+    let create = create.env("TERM", "xterm-256color".to_owned()).env("COLORTERM", "truecolor".to_owned()).env("CLICOLOR", "1".to_owned());
     #[cfg(not(target_arch = "wasm32"))]
     let create = match &l.wslenv {
         Some(v) => create.env("WSLENV", v.clone()),

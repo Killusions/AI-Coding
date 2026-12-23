@@ -588,6 +588,7 @@ impl VtCore {
                     &view.link_ranges,
                     view.selection.map(|s| s.range()),
                     &self.theme,
+                    !view.modes.alternate_screen,
                 ))
             })
             .collect();
@@ -620,6 +621,28 @@ fn contains(r: vt::TerminalRange, p: (u64, usize)) -> bool {
     (r.start.row, r.start.col) <= p && p < (r.end.row, r.end.col)
 }
 
+// Terminaste's command-block contrast rules, using Rune's linear RGB lookup.
+fn block_colors(fg: &mut Rgb, bg: &mut Option<Rgb>, theme: &TerminalTheme) {
+    let sum = |c: Rgb| u16::from(c.r) + u16::from(c.g) + u16::from(c.b);
+    let white = fg.r > 230 && fg.g > 230 && fg.b > 230;
+    if bg.is_some_and(|c| {
+        if theme.dark {
+            sum(c) > 650 && sum(*fg) >= 420
+        } else {
+            (c.r < 32 && c.g < 32 && c.b < 32) || (sum(c) < 420 && !white)
+        }
+    }) {
+        *bg = None;
+    }
+    let rgb = fg.to_rune();
+    let luminance = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+    if !theme.dark && (white || luminance > 0.88) {
+        *fg = theme.fg;
+    } else if theme.dark && luminance < 0.12 {
+        *fg = theme.ansi_base[8];
+    }
+}
+
 fn render_row(
     row: &[vt::TerminalCellSnapshot],
     id: u64,
@@ -627,6 +650,7 @@ fn render_row(
     links: &[vt::TerminalLink],
     selection: Option<vt::TerminalRange>,
     theme: &TerminalTheme,
+    command_block: bool,
 ) -> TerminalRow {
     let mut text = String::with_capacity(row.len());
     let mut cells = Vec::with_capacity(row.len());
@@ -647,6 +671,8 @@ fn render_row(
             let old = fg;
             fg = bg.unwrap_or(theme.bg);
             bg = Some(old);
+        } else if command_block && (s.foreground.is_some() || bg.is_some()) {
+            block_colors(&mut fg, &mut bg, theme);
         }
         let mut flags = CellFlags(0);
         while link.is_some_and(|l| (l.range.end.row, l.range.end.col) <= (id, i)) {
