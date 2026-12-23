@@ -177,6 +177,11 @@ impl App {
             }
             return;
         }
+        if self.active_session_id().is_some_and(crate::tabs::sections::model::terminal_thread) {
+            self.focus_terminal_surface();
+            tx.focus_when_shown(crate::terminal::grid::SCREEN_KEY, tx.focus_visible());
+            return;
+        }
         if self.focus_session_entry(can_compose, tx.focus_visible(), tx) == SessionEntryFocus::Skipped {
             if rune::Tracked::untracked(&self.composer).focused {
                 self.composer.focused = false;

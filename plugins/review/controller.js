@@ -102,7 +102,15 @@ exports.create = function (env, panel) {
         }
         return name === "main";
     }
-    async function inspect(s, opening, requested, localOnly = false) {
+    function revealChanges(token, sid, hasChanges) {
+        const previous = token.changes;
+        token.changes = hasChanges ? "present" : "empty";
+        if (hasChanges && previous !== "present" && env.autoOpen.Get() && !env.Layout.Narrow()
+            && env.Layout.PanelState("changes", sid) !== "visible") {
+            env.Layout.OpenPanel("changes", { sessionId: sid, background: true, mode: "select" });
+        }
+    }
+    async function inspect(s, requested, localOnly = false) {
         const token = visit;
         const request = {};
         token.request = request;
@@ -118,10 +126,6 @@ exports.create = function (env, panel) {
         if (!valid()) {
             return;
         }
-        if (opening && env.autoOpen.Get() && !env.Layout.Narrow()
-            && env.Layout.PanelState("changes", s.id) !== "visible") {
-            env.Layout.OpenPanel("changes", { sessionId: s.id });
-        }
         const rows = await statusFor(s);
         if (!valid() || !Array.isArray(rows)) {
             return;
@@ -132,6 +136,10 @@ exports.create = function (env, panel) {
         const scope = scopeFor(s, rows);
         const mode = requested || stored.mode;
         const branch = mode === "branch" || ((!mode || mode === "auto") && scope === "branch");
+        if (rows.length) {
+            env.scopes[sid] = scope;
+            revealChanges(token, sid, true);
+        }
         const synced = !localOnly && !requested && !rows.length && await syncDefault(s, valid);
         const fetched = synced || (valid() && branch && !localOnly
             && (requested || stored.base !== "main") && await refreshMain(s));
@@ -148,6 +156,8 @@ exports.create = function (env, panel) {
         env.bases = { main: local, originMain: remote, best: preferLocal ? "main" : remote ? "originMain" : "branch" };
         env.scopes[sid] = comparisons.has(sid) ? "branch" : scope;
         const latest = env.source.Get(sid);
+        const base = latest.base || env.bases.best;
+        revealChanges(token, sid, rows.length > 0 || env.bases[base]?.files > 0);
         if (!latest.mode || latest.mode === "auto" || latest.mode === "branch") {
             const doc = env.docs[sid];
             const source = panel().resolvedSource(env, sid, latest);
@@ -168,11 +178,12 @@ exports.create = function (env, panel) {
             const mode = env.source.Get(token.sid).mode;
             if (s && current(s) && !s.busy && ++token.ticks >= 20) {
                 token.ticks = 0;
-                await inspect(s, false);
-            } else if (s && current(s) && auto(mode) && env.Layout.RegionOpen(s.id)) {
+                await inspect(s);
+            } else if (s && current(s) && (auto(mode) || env.autoOpen.Get())) {
                 const rows = await statusFor(s);
-                if (token === visit && Array.isArray(rows) && env.scopes[s.id] !== scopeFor(s, rows)) {
-                    await inspect(s, false, undefined, true);
+                if (token === visit && Array.isArray(rows) && (env.scopes[s.id] !== scopeFor(s, rows)
+                    || (rows.length && token.changes === "empty"))) {
+                    await inspect(s, undefined, true);
                 }
             }
         } finally {
@@ -187,14 +198,14 @@ exports.create = function (env, panel) {
             return;
         }
         if (visit.phase !== "active") {
-            visit = { phase: "active", sid: s.id, serverId: s.serverId, busy: s.busy, ticks: 0 };
+            visit = { phase: "active", sid: s.id, serverId: s.serverId, busy: s.busy, ticks: 0, changes: "unknown" };
             const token = visit;
             task.delay(3, () => monitor(token));
-            task.spawn(() => inspect(s, true));
+            task.spawn(() => inspect(s));
         } else if (visit.busy !== s.busy) {
             visit.busy = s.busy;
             selection = undefined;
-            task.spawn(() => inspect(s, false, undefined, s.busy));
+            task.spawn(() => inspect(s, undefined, s.busy));
         }
     }
     function route(s) {
@@ -276,7 +287,7 @@ exports.create = function (env, panel) {
             env.commit = { sid, sha, doc: next };
         } else {
             if (picked === "auto" || picked === "branch") {
-                await inspect(s, false, picked);
+                await inspect(s, picked);
                 if (!current(s)) {
                     return;
                 }
@@ -391,7 +402,7 @@ exports.create = function (env, panel) {
         const base = await env.Menu.OpenAsync({ anchorKey: "review-base", items });
         if (base && current(s)) {
             if (base !== "main") {
-                await inspect(s, false, "branch");
+                await inspect(s, "branch");
                 if (!current(s)) {
                     return;
                 }
@@ -441,7 +452,7 @@ exports.create = function (env, panel) {
         } }));
         buttons.push(ui.iconButton({ ...quiet, key: "review-refresh", icon: "refresh", label: "Refresh", help: "Refresh", onPress: async () => {
             selection = undefined;
-            await inspect(s, false);
+            await inspect(s);
             env.docs[sid]?.Retry();
         } }));
         return buttons;

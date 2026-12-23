@@ -483,7 +483,6 @@ impl App {
         let target_route = Route::here(id.to_owned());
         let route_changed = *rune::Tracked::untracked(&self.route) != target_route;
         let terminal_thread = crate::tabs::sections::model::terminal_thread(id);
-        let keep_terminal_focus = terminal_thread && !keep_tablist_focus && crate::panels::terminal_owns_focus(self, tx);
         // What the session's screen draws from plugins is there in its first frame
         // (dormant `goal` wakes after `*self.route` commits `id`, or on `RapidRepeat` settle).
         if route_changed || left_settings {
@@ -526,12 +525,8 @@ impl App {
         // roving keyboard focus on a `tablist` tab and leaving story keys with the storybook.
         if terminal_thread {
             self.first_terminal(tx);
-            if keep_terminal_focus {
-                self.focus_terminal_surface();
-            }
-        } else {
-            self.focus_opened_entry(root == id, keep_tablist_focus, tx);
         }
+        self.focus_opened_entry(root == id, keep_tablist_focus, tx);
         // Reading it, and reporting it read, waits for a focused window (`session_viewed::poll`).
         if mode == OpenMode::Immediate {
             crate::notifications::seen(self, &root);
