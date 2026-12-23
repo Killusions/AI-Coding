@@ -205,8 +205,9 @@ exports.register = function (ctx, app) {
         const who = (reviewer ?? old?.reviewer ?? "").replace(/^@/, "");
         if (!old || old.until !== mode || old.reviewer !== who) {
             const token = System.RandomId();
-            replace(key, { ...(old || { key, sid, url, phase: "starting", started: Date.now() }),
-                reviewer: who, reviewedHead: old?.reviewer === who ? old.reviewedHead : undefined, until: mode, token });
+            const previous = old?.delivery && !old.delivery.next ? undefined : old;
+            replace(key, { ...(previous || { key, sid, url, phase: "starting", started: Date.now() }),
+                reviewer: who, reviewedHead: previous?.reviewer === who ? previous.reviewedHead : undefined, until: mode, token });
             if (watchService.State() === "active") { watchService.Get().start(token); }
         }
         return { url, watching: true, until: mode, checks: true, comments: true, reviewer: who || undefined };
@@ -466,7 +467,7 @@ exports.register = function (ctx, app) {
         },
     });
     ctx.AddMcpTool({
-        name: "watch_pull_request", description: "Link and watch an open PR or MR. Handle existing comments first. End your turn after calling. Checks, new feedback, conflicts and closure wake this thread. The watch persists across wakes. Use merged when you will act on the merge. Verify readiness separately.",
+        name: "watch_pull_request", description: "Link and watch an open PR or MR. Handle existing comments first. End your turn after calling. Checks, new feedback, conflicts and closure wake this thread. Stops when CI passes and any requested reviewer has reviewed the current head. Use merged to watch until merge or closure. Verify readiness separately.",
         inputSchema: { type: "object", properties: { url: { type: "string" }, reviewer: { type: "string" }, until: { type: "string", enum: ["checks", "merged"] } }, required: ["url"] },
         call: (args, context) => watch(context.sessionId, args.url, args.reviewer, args.until),
     });

@@ -12,7 +12,7 @@ const query = `query($owner:String!, $repo:String!, $number:Int!, $cursor:String
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber:$number) }
       }
     } } } } }
-    comments(last:100) { nodes { id author { login } body updatedAt } }
+    comments(last:100) { nodes { id author { login } body createdAt updatedAt } }
     reviews(last:100) { nodes { id author { login } body state submittedAt lastEditedAt commit { oid } } }
   } }
 }`;
@@ -58,7 +58,7 @@ async function github(request, review, since) {
     const inline = await request("gh", ["api", "--hostname", review.host, "--paginate", "--slurp", `repos/${review.project}/pulls/${review.number}/comments?since=${after}&per_page=100`]);
     const remarks = [...pr.comments.nodes, ...pr.reviews.nodes.filter((r) => r.submittedAt)].map((r) => ({
         id: r.id, by: r.author?.login, body: r.body, state: r.state, head: r.commit?.oid,
-        at: Date.parse(r.lastEditedAt || r.submittedAt || r.updatedAt),
+        created: Date.parse(r.submittedAt || r.createdAt), at: Date.parse(r.lastEditedAt || r.submittedAt || r.updatedAt),
     }));
     for (const note of inline.flat()) {
         remarks.push({ id: note.node_id, by: note.user?.login, path: note.path, body: note.body, head: note.commit_id, at: Date.parse(note.updated_at) });
@@ -82,7 +82,7 @@ async function gitlab(request, review, since) {
         for (const n of notes) {
             if (!n.system || /^(un)?approved this merge request/i.test(n.body)) {
                 remarks.push({ id: n.id, by: n.author?.username, body: n.body, path: n.position?.new_path,
-                    head: n.position?.head_sha, at: Date.parse(n.updated_at || n.created_at) });
+                    head: n.position?.head_sha, created: Date.parse(n.created_at), at: Date.parse(n.updated_at || n.created_at) });
             }
         }
         if (notes.length < 100 || Date.parse(notes[99].updated_at) < since) { break; }
