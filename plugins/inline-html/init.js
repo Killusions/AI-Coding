@@ -46,8 +46,9 @@ addEventListener("DOMContentLoaded", () => {
 `;
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
-function documentHtml(html) {
-    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${css}</style><script>${bridge}</script>${html}`;
+function documentHtml(html, appearance) {
+    const theme = appearance ? `:root{color-scheme:${appearance}}` : "";
+    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>${css}${theme}</style><script>${bridge}</script>${html}`;
 }
 
 module.exports = plugin.defineWindow((ctx) => {
@@ -58,7 +59,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const store = ctx.GetService("Store").SessionValue("pages", []);
     const system = ctx.GetService("System");
 
-    async function page(args, context) {
+    async function page(args, context, appearance) {
         const hasHtml = typeof args.html === "string";
         const hasPath = typeof args.path === "string";
         if (hasHtml === hasPath) throw new Error("Pass exactly one of html or path");
@@ -78,7 +79,7 @@ module.exports = plugin.defineWindow((ctx) => {
         if (typeof html !== "string" || !html.trim() || html.length > maxHtml) {
             throw new Error("Pass a non-empty HTML document under 512 KB");
         }
-        return documentHtml(html);
+        return documentHtml(html, appearance);
     }
 
     ctx.AddMcpTool({
@@ -87,21 +88,23 @@ module.exports = plugin.defineWindow((ctx) => {
         inputSchema: { type: "object", oneOf: exactlyOneSource, properties: { ...sourceSchema,
             width: { type: "integer", minimum: 240, maximum: 1600 }, appearance: { enum: ["dark", "light"] } } },
         async call(args, context) {
-            const html = await page(args, context);
             const width = Math.min(1600, Math.max(240, args.width ?? 728));
             const appearance = args.appearance === "light" ? "light" : "dark";
-            const view = await embeds.CreateAsync({ html: `<style>:root{color-scheme:${appearance}}</style>${html}`, title: "Preview HTML", width, height: 640 });
+            const html = await page(args, context, appearance);
+            const view = await embeds.CreateAsync({ html, title: "Preview HTML", width, height: 640 });
             try {
-                for (let i = 0; i < 80; i++) {
+                // Allow the host's 10-second injection deadline to report CDP failures.
+                for (let i = 0; ; i++) {
                     const state = embeds.State(view);
                     if (state.status === "ready") break;
                     if (["error", "unavailable", "closed"].includes(state.status)) throw new Error(state.error || "Embedded renderer unavailable");
+                    if (i >= 210) throw new Error(`HTML preview host stopped responding during ${state.status}`);
                     await task.wait(0.1);
                 }
-                if (embeds.State(view).status !== "ready") throw new Error("Embedded renderer did not become ready");
                 const metrics = await embeds.EvalAsync(view, "window.inlinePreview?.()");
+                if (!metrics) throw new Error("HTML preview loaded but the measurement script did not run");
                 const image = await embeds.CapturePngAsync(view);
-                if (!image || !metrics) throw new Error("Could not capture the HTML preview");
+                if (!image) throw new Error("HTML preview measured successfully but PNG capture failed");
                 return { text: JSON.stringify({ width, capturedHeight: 640, ...metrics }), image, mimeType: "image/png" };
             } finally {
                 embeds.Close(view);

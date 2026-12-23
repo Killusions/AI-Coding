@@ -18,7 +18,7 @@ pub fn step(phase: &mut EmbedPhase, event: EmbedEvent) -> Vec<EmbedEffect> {
             let (doc, html, nav_url) = match *target {
                 EmbedTarget::Url(url) => (phase.next_doc(url.clone()), HtmlInjection::None, url),
                 EmbedTarget::Html { display_url, html } => {
-                    (phase.next_doc(display_url), HtmlInjection::Pending(html), "about:blank".to_owned())
+                    (phase.next_doc(display_url), HtmlInjection::from_inline(Some(html)), "about:blank".to_owned())
                 }
             };
             *phase = EmbedPhase::Loading { tab_id, doc, html };

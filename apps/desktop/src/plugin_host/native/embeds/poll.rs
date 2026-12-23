@@ -251,6 +251,7 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
         let mut changed = false;
         let now = Instant::now();
         let mut to_inject: Vec<(String, u64, String)> = Vec::new();
+        let mut startup_wake = None;
         let mut snapshots: Vec<(String, EmbedEvent)> = Vec::new();
         {
             let embeds = app.kernel.slots.get(&EMBEDS);
@@ -258,16 +259,28 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
             let sidecar_live = host.has_live_sidecar();
             for (id, entry) in &embeds.entries {
                 let Some(tid) = entry.phase.tab_id() else { continue };
-                let Some(tab) = host.tab(tid) else { continue };
-                let err = tab.refusal.as_deref().or(tab.load_error.as_deref());
-                if sidecar_live
-                    && tab.engine_confirmed()
-                    && !tab.loading
-                    && tab.url.eq_ignore_ascii_case("about:blank")
-                    && let Some((t, html)) = entry.phase.pending_html()
-                {
-                    to_inject.push((id.clone(), t, html.to_owned()));
+                let tab = host.tab(tid);
+                if let Some((_, html, deadline)) = entry.phase.pending_html() {
+                    let waiting = match tab {
+                        _ if !sidecar_live => Some("browser engine startup"),
+                        None => Some("tab creation"),
+                        Some(t) if !t.engine_confirmed() => Some("engine tab confirmation"),
+                        Some(t) if t.loading => Some("about:blank load completion"),
+                        Some(t) if !t.url.eq_ignore_ascii_case("about:blank") => Some("about:blank navigation"),
+                        _ => None,
+                    };
+                    if let Some(stage) = waiting {
+                        if now >= deadline {
+                            snapshots.push((id.clone(), EmbedEvent::HtmlInjectFailed(format!("Timed out waiting for {stage}"))));
+                            continue;
+                        }
+                        startup_wake = Some(deadline.min(startup_wake.unwrap_or(deadline)));
+                    } else {
+                        to_inject.push((id.clone(), tid, html.to_owned()));
+                    }
                 }
+                let Some(tab) = tab else { continue };
+                let err = tab.refusal.as_deref().or(tab.load_error.as_deref());
                 if !entry.phase.matches_engine(&tab.url, &tab.title, tab.loading, tab.can_go_back, tab.can_go_forward, err) {
                     snapshots.push((
                         id.clone(),
@@ -367,7 +380,7 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
                 }
                 PendingEmbedCdpKind::HtmlInject => {
                     let ev = match extract_eval_error(&reply) {
-                        Some(err) => EmbedEvent::HtmlInjectFailed(err),
+                        Some(err) => EmbedEvent::HtmlInjectFailed(format!("HTML injection failed: {err}")),
                         None => EmbedEvent::HtmlInjected,
                     };
                     if let Some(entry) = app.kernel.slots.get_mut(&EMBEDS).entries.get_mut(&pending.embed_id) {
@@ -438,10 +451,7 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
         let (flushed_inbound, bridge_wake) = super::bridge::poll_message_bridges(app, now);
         changed |= flushed_inbound;
         let cdp_wake = app.kernel.slots.untracked(&EMBEDS).pending_cdp.values().map(|p| p.deadline).min();
-        let earliest = match (bridge_wake, cdp_wake) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let earliest = [startup_wake, bridge_wake, cdp_wake].into_iter().flatten().min();
         let wake_cell = &app.kernel.slots.untracked(&EMBEDS).poll_wake;
         let mut wake = wake_cell.get();
         if let Some(delay) = wake.step(now, earliest) {

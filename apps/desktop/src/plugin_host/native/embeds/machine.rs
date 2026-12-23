@@ -78,13 +78,16 @@ impl EmbedDocMeta {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HtmlInjection {
     None,
-    Pending(String),
+    Pending { source: String, deadline: Instant },
     Dispatched(String),
 }
 
 impl HtmlInjection {
     pub fn from_inline(html: Option<String>) -> Self {
-        html.map_or(Self::None, Self::Pending)
+        html.map_or(Self::None, |source| Self::Pending {
+            source,
+            deadline: Instant::now() + std::time::Duration::from_secs(10),
+        })
     }
 
     pub fn is_inline(&self) -> bool {
@@ -92,17 +95,17 @@ impl HtmlInjection {
     }
 
     pub fn mark_dispatched(&mut self) {
-        if matches!(self, Self::Pending(_))
-            && let Self::Pending(src) = std::mem::replace(self, Self::None)
+        if matches!(self, Self::Pending { .. })
+            && let Self::Pending { source, .. } = std::mem::replace(self, Self::None)
         {
-            *self = Self::Dispatched(src);
+            *self = Self::Dispatched(source);
         }
     }
 
     pub fn into_html(self) -> Option<String> {
         match self {
             Self::None => None,
-            Self::Pending(h) | Self::Dispatched(h) => Some(h),
+            Self::Pending { source, .. } | Self::Dispatched(source) => Some(source),
         }
     }
 }
@@ -186,9 +189,9 @@ impl EmbedPhase {
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub fn pending_html(&self) -> Option<(u64, &str)> {
+    pub fn pending_html(&self) -> Option<(u64, &str, Instant)> {
         match self {
-            Self::Loading { tab_id, html: HtmlInjection::Pending(html), .. } => Some((*tab_id, html.as_str())),
+            Self::Loading { tab_id, html: HtmlInjection::Pending { source, deadline }, .. } => Some((*tab_id, source.as_str(), *deadline)),
             _ => None,
         }
     }

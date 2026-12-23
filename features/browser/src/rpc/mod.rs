@@ -448,6 +448,14 @@ pub fn trim_reconcile_scratch(app: &dyn BrowserRpcHost) {
 }
 
 pub fn poll(app: &mut dyn BrowserRpcHost, tx: &mut Tx) -> bool {
+    // Private embeds use CDP even when browser RPC is disabled or dormant. With no
+    // subscribers, advance the event barrier before either early return below.
+    if app.browser_untracked().host.has_cdp_events()
+        && app.rpc_untracked().sessions.is_empty()
+        && router::dispatch_cdp_events(app, Instant::now(), false).unblocked_ui_cdp
+    {
+        tx.wake_after(std::time::Duration::ZERO);
+    }
     let mut now_opt = None;
     {
         let st = app.rpc_untracked();
