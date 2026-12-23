@@ -14,6 +14,23 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "target/$profile/opencode-desktop" "$app/Contents/MacOS/ai-coding"
 cp AI-Coding.icns "$app/Contents/Resources/icon.icns"
 cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+version=2.6.7
+archive="target/cli-$version.tgz"
+integrity='mgAUxpX7mVpQRyMUaEFw2/bZI6GiVSr56aCCEShJGHRB+AYIG9bZhj/+v4VCITClBbUVKxu8PV1Q6F2tWAYtHw=='
+if [[ ! -f "$archive" ]]; then
+    curl -fsSL --retry 3 "https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-$version.tgz" -o "$archive.part"
+    mv "$archive.part" "$archive"
+fi
+[[ $(openssl dgst -sha512 -binary "$archive" | openssl base64 -A) == "$integrity" ]] || {
+    echo "Invalid OpenCode archive: $archive" >&2
+    exit 1
+}
+cli="$app/Contents/Resources/opencode-cli"
+tar -xOf "$archive" package/bin/opencode > "$cli"
+chmod 755 "$cli"
+codesign --verify "$cli" || codesign --force --sign - "$cli"
+[[ $("$cli" --version) == "opencode v$version" ]]
+echo "$version" > "$cli.version"
 helpers="$app/Contents/Helpers"
 mkdir -p "$helpers"
 swiftc -O scripts/computer-use/ComputerUseApproval.swift -o "$helpers/computer-use-approval"

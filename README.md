@@ -17,7 +17,7 @@ Based on the Rust version of [OpenCode Desktop](https://github.com/anomalyco/ope
 
 ## Install on Apple silicon
 
-Install [OpenCode](https://opencode.ai/docs/) and connect your provider first. AI Coding uses your local OpenCode service and its accounts.
+AI Coding includes the [OpenCode](https://opencode.ai/docs/) server. Connect a provider in Settings or use your existing local OpenCode accounts.
 
 ```sh
 brew tap killusions/ai-coding https://github.com/Killusions/ai-coding
