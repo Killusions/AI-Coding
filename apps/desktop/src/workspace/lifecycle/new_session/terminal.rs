@@ -32,8 +32,9 @@ fn step(state: &mut State, event: Event) -> bool {
 static START: Slot<State> = Slot::new_untracked_mut();
 
 impl App {
-    pub(crate) fn start_draft_terminal(&mut self, draft: String, action: String) {
-        if !matches!(&*self.route, Route::Draft(id) if id == &draft)
+    pub(crate) fn start_draft_tool(&mut self, draft: String, tool: String, action: String) {
+        if !matches!(tool.as_str(), "terminal" | "action" | "review.open" | "file.browse" | "file.search")
+            || !matches!(&*self.route, Route::Draft(id) if id == &draft)
             || !self.live()
             || !self.can_write()
             || self.draft_dir().is_empty()
@@ -100,9 +101,9 @@ impl App {
                 if s.active_session_id() != Some(&id) {
                     return;
                 }
-                if action.is_empty() {
+                if tool == "terminal" {
                     s.toggle_terminal(tx);
-                } else {
+                } else if tool == "action" {
                     let input = serde_json::json!({ "session": id, "action": action });
                     crate::plugin_host::commands::run(
                         s,
@@ -110,6 +111,8 @@ impl App {
                         Some(&input.to_string()),
                         tx,
                     );
+                } else {
+                    crate::plugin_host::commands::run(s, &tool, None, tx);
                 }
             }) as crate::jobs::Apply
         });

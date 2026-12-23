@@ -165,9 +165,10 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     if vmx.half.id.as_ref() == "terminal" && vmx.half.tier == opencode_plugin_runtime::sources::Tier::Bundled {
         method(ctx, obj, "StartDraft", |ctx, args| {
             let draft = arg_str(ctx, args, 0)?;
-            let action = arg_str(ctx, args, 1)?;
+            let tool = arg_str(ctx, args, 1)?;
+            let action = arg_str(ctx, args, 2)?;
             with_app("Terminal.StartDraft", |app| {
-                app.later(Box::new(move |s: &mut App, _: &mut Tx| s.start_draft_terminal(draft, action)));
+                app.later(Box::new(move |s: &mut App, _: &mut Tx| s.start_draft_tool(draft, tool, action)));
                 Ok(Val::UNDEFINED)
             })
         });

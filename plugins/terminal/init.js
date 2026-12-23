@@ -39,6 +39,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Terminal = ctx.GetService("Terminal");
     const Server = ctx.GetService("Server");
     const Tabs = ctx.GetService("Tabs");
+    const Menu = ctx.GetService("Menu");
     const Toast = ctx.GetService("Toast");
     const System = ctx.GetService("System");
     require("./actions").register(ctx, { Sessions, Terminal, Server, Toast, System, Tabs });
@@ -46,6 +47,21 @@ module.exports = plugin.defineWindow((ctx) => {
     ctx.AddSlot({
         at: "session.header", id: "terminal", order: 15,
         render(_view, props) {
+            if (props.sessionId?.startsWith("draft_")) {
+                const anchorKey = "draft-tools";
+                return ui.row({ align: "center" }, [ui.iconButton({
+                    key: anchorKey, icon: "plus", label: "Open tools", help: "Open tools", size: "small", variant: "ghost-muted",
+                    async onPress() {
+                        const choice = await Menu.OpenAsync({ anchorKey, minWidth: 196, items: [
+                            { id: "review.open", title: "Diff", icon: "review" },
+                            { id: "terminal", title: "Terminal", icon: "terminal", disabled: !Terminal.Available() },
+                            { id: "file.browse", title: "Open files", icon: "file-tree" },
+                            { id: "file.search", title: "Search & replace", icon: "magnifying-glass" },
+                        ] });
+                        if (choice) { Terminal.StartDraft(props.sessionId, choice, ""); }
+                    },
+                })]);
+            }
             if (!props.sessionId || props.sessionId.startsWith("ses_terminal_") || !Terminal.Available()) {
                 return null;
             }
@@ -53,9 +69,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 key: `thread-terminal-${props.sessionId}`, icon: "terminal", label: "Toggle thread terminal",
                 help: "Toggle thread terminal (Ctrl+`)", size: "small", variant: "ghost-muted",
                 onPress: () => {
-                    if (props.sessionId.startsWith("draft_")) {
-                        Terminal.StartDraft(props.sessionId, "");
-                    } else if (Sessions.Routed()?.id === props.sessionId) {
+                    if (Sessions.Routed()?.id === props.sessionId) {
                         Terminal.Toggle();
                     }
                 },

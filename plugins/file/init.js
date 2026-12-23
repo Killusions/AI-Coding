@@ -1,6 +1,6 @@
 // Desktop's built-in file plugin (`packages/gui-plugins/src/file`): a session's file tabs in its
 // side region (`file:open`, the Open file launcher, and `file://<path>`, one per open file), Open
-// file (Ctrl+Alt+P, ^?P on macOS) and the + menu's Open file row, and the narrow window's Files
+// file (Ctrl+Alt+P), workspace search, and the narrow window's Files
 // view. The tree, the files and their code come from the host's file engine (`Workspace`); the
 // change letters from `review.changes` when provided, else directly from host `Diff.Files`.
 
@@ -154,20 +154,22 @@ module.exports = plugin.defineWindow((ctx) => {
         },
     });
 
-    // The + menu's and New tab's Open file row (order 30): offered for every session, with or
-    // without a project (`packages/gui-plugins/src/file/renderer.tsx:513-527`).
+    const search = require("./search").register(ctx, { Sessions, Workspace, Layout });
+    ctx.AddCommand({
+        id: "search", title: "Search files", group: I18n.T("command.category.view"),
+        section: "session", requiresSession: true, run: () => search(),
+    });
     ctx.AddMenuItem({
         menu: "session.panel",
         id: "open",
-        title: I18n.T("command.open"),
-        icon: "file-tree",
-        keybind: "file.browse",
+        title: "Search files",
+        icon: "magnifying-glass",
         order: 30,
         when(sid) {
             return Boolean(sid) && Sessions.Get(sid) != null;
         },
         run(sid) {
-            browse(sid ?? null);
+            search(sid);
         },
     });
 });

@@ -1,0 +1,151 @@
+const ui = require("@opencode/ui");
+
+exports.register = (ctx, { Sessions, Workspace, Layout }) => {
+    const Process = ctx.GetService("Process");
+    const Server = ctx.GetService("Server");
+    const query = ctx.CreateEditor("");
+    const replacement = ctx.CreateEditor("");
+    const options = { sensitive: false, regex: false, ignored: false };
+    let state = { phase: "idle" };
+    const busy = () => state.phase === "writing" || state.phase === "searching";
+    const current = (request) => {
+        const session = Sessions.Routed();
+        return session?.id === request.id && session.directory === request.directory
+            && session.serverId === request.serverId && Server.IsLocal();
+    };
+    function show(next) {
+        state = next;
+        panel.Refresh();
+    }
+    async function worker(request, edit) {
+        const result = await Process.RunAsync({ program: "kac-search-files", cwd: request.directory,
+            stdin: JSON.stringify({ ...request, edit }), timeout: 30, env: { LC_ALL: "C" } });
+        if (!result.ok) {
+            throw new Error(result.timedOut ? "Search timed out" : result.error || result.stderr || "Search failed");
+        }
+        const reply = JSON.parse(result.stdout);
+        if (reply.error) { throw new Error(reply.error); }
+        return reply;
+    }
+    async function find(note = "") {
+        const session = Sessions.Routed();
+        if (!session || !Server.IsLocal() || !query.Text() || busy()) { return; }
+        const { id, serverId, directory } = session;
+        const request = { id, serverId, directory, query: query.Text(), ...options };
+        const pending = { phase: "searching", request };
+        show(pending);
+        try {
+            const result = await worker(request);
+            if (state === pending) {
+                show({ phase: "results", ...result, request, selected: 0, note });
+            }
+        } catch (error) {
+            if (state === pending) { show({ phase: "error", note: String(error) }); }
+        }
+    }
+    function move(delta) {
+        if (state.phase !== "results" || !state.hits.length || !current(state.request)) { return; }
+        show({ ...state, selected: (state.selected + delta + state.hits.length) % state.hits.length });
+    }
+    async function replace(all) {
+        if (!["results", "confirm"].includes(state.phase) || !state.hits.length || !current(state.request) || !Server.CanWrite()) { return; }
+        if (all && state.truncated) { return; }
+        if (all && state.phase !== "confirm") {
+            show({ ...state, phase: "confirm" });
+            return;
+        }
+        const { request, hits, selected } = state;
+        const value = replacement.Text();
+        const files = all ? [...new Map(hits.map(hit => [hit.path, hit])).values()] : [hits[selected]];
+        const active = { phase: "writing", request };
+        show(active);
+        let written = 0;
+        const check = () => {
+            if (state !== active || !current(request) || !Server.CanWrite()) { throw new Error("Workspace changed"); }
+        };
+        try {
+            for (const hit of files) {
+                check();
+                const read = await Workspace.ReadFileAsync(hit.path);
+                if (typeof read.text !== "string") { throw new Error(read.error || `Cannot read ${hit.path}`); }
+                check();
+                const edit = await worker(request, { text: read.text, hash: hit.hash, start: all ? undefined : hit.start, value });
+                check();
+                if ((await Workspace.ReadFileAsync(hit.path)).text !== read.text) { throw new Error(`${hit.path} changed on disk`); }
+                check();
+                const result = await Workspace.WriteFileAsync(hit.path, edit.text);
+                if (!result.ok) { throw new Error(result.error || `Cannot write ${hit.path}`); }
+                written++;
+            }
+            check();
+            state = { phase: "idle" };
+            await find(`Replaced ${all ? hits.length : 1}`);
+        } catch (error) {
+            if (state === active) { show({ phase: "error", note: `${error} · ${written} files written` }); }
+        }
+    }
+    query.Changed.Connect(() => {
+        if (state.phase !== "writing") { show({ phase: "idle" }); }
+    });
+    replacement.Changed.Connect(() => {
+        if (state.phase === "confirm") { show({ ...state, phase: "results" }); }
+    });
+    query.Submitted.Connect(() => state.phase === "results" && current(state.request) ? move(1) : find());
+    query.KeyPressed.Connect(() => move(-1));
+    replacement.Submitted.Connect(() => replace(false));
+    const button = (key, text, onPress, disabled = false, active = false) => ui.button({
+        key: `files-${key}`, text, size: "small", variant: active ? "neutral" : "ghost-muted", disabled: busy() || disabled, onPress,
+    });
+    const toggle = (key, label) => button(key, label, () => {
+        options[key] = !options[key];
+        show({ phase: "idle" });
+        if (query.Text()) { return find(); }
+    }, false, options[key]);
+    const panel = ctx.AddPanel({
+        id: "search", title: "Search files", icon: "magnifying-glass", launcher: false, width: 480,
+        onClose() { state = { phase: "idle" }; },
+        render(_view, props) {
+            if (!Server.IsLocal()) { return ui.text("Search files requires a local workspace"); }
+            const visible = state.request?.id === props.sessionId && state.request.directory === props.directory && current(state.request);
+            const hits = visible && state.hits || [];
+            const locked = !hits.length || !Server.CanWrite();
+            const row = { w: "full", align: "center", gap: 4, wrap: true };
+            const field = { grow: 1, minW: 90, size: "small", readOnly: state.phase === "writing" };
+            const rows = [];
+            const page = Math.floor((state.selected || 0) / 50) * 50;
+            for (let i = page; i < Math.min(page + 50, hits.length); i++) {
+                const hit = hits[i];
+                const label = `${hit.path}:${hit.line}`;
+                rows.push(ui.col({ key: `files-result-${i}`, w: "full", pad: 6, radius: 5, role: "button", label,
+                    fill: i === state.selected ? "surface-3" : undefined,
+                    onPress() {
+                        if (state.hits !== hits || !current(state.request)) { return; }
+                        show({ ...state, phase: "results", selected: i });
+                        Workspace.OpenFile(props.sessionId, hit.path, { startLine: hit.line, endLine: hit.line });
+                    },
+                }, [ui.text(label, { size: 12, color: "text-muted", fadeOut: true }), ui.text(hit.preview, { mono: true, fadeOut: true })]));
+            }
+            const status = state.phase === "searching" ? "Searching…" : state.phase === "writing" ? "Replacing…"
+                : state.phase === "error" ? state.note : visible ? [state.note, hits.length ? `${state.selected + 1} / ${hits.length}` : "No matches",
+                    state.truncated && "First 500 only · refine search to replace all", state.skipped && `${state.skipped} large or unreadable files skipped`].filter(Boolean).join(" · ")
+                    : "Press Enter to search the workspace";
+            return ui.col({ w: "full", h: "full", pad: 8, gap: 6 }, [
+                ui.row(row, [ui.field({ ...field, key: "files-query", editor: query, label: "Find", placeholder: "Find", keys: ["Shift+Enter"] }),
+                    toggle("sensitive", "Aa"), toggle("regex", ".*"), button("prev", "↑", () => move(-1), !hits.length), button("next", "↓", () => move(1), !hits.length)]),
+                ui.row(row, [ui.field({ ...field, key: "files-replacement", editor: replacement, label: "Replace", placeholder: "Replace" }),
+                    button("replace", "Replace", () => replace(false), locked), button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated)]),
+                ui.row(row, [toggle("ignored", "Include ignored"), ui.spacer(), button("find", "Search", () => find(), !query.Text())]),
+                ui.text(status, { size: 12, color: "text-muted" }),
+                ui.col({ key: `files-hits-${page}`, w: "full", grow: 1, minH: 0, scrollY: true }, rows),
+                ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => move(-50), !page),
+                    button("more", "Next 50", () => move(page + 50 - state.selected), page + 50 >= hits.length)])] : []),
+            ]);
+        },
+    });
+    return (sid = Sessions.Routed()?.id) => {
+        if (sid) {
+            Layout.OpenPanel("search", { sessionId: sid });
+            query.Focus();
+        }
+    };
+};

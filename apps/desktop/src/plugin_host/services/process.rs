@@ -20,6 +20,20 @@ pub fn init_resolver() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_program(program: &str) -> Option<opencode_plugin_runtime::process::Resolved> {
+    if program == "kac-search-files" {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?;
+        let node = if dir.ends_with("Contents/MacOS") {
+            dir.parent()?.join("Helpers/node").to_string_lossy().into_owned()
+        } else {
+            "node".to_owned()
+        };
+        return Some(opencode_plugin_runtime::process::Resolved {
+            program: node,
+            prefix_args: vec!["--input-type=module".into(), "-e".into(), include_str!("../../../../../scripts/search-files.mjs").into()],
+            base_env: crate::servers::sidecar::login_env().map(|env| env.into_iter().collect()),
+        });
+    }
     if is_bare_opencode(program) {
         let (command, env) = crate::servers::sidecar::resolve_cli_command();
         let (resolved_program, prefix_args) = match command {

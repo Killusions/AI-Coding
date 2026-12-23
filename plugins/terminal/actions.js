@@ -38,7 +38,7 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
         }
         try {
             if (s.id.startsWith("draft_")) {
-                Terminal.StartDraft(s.id, action.id);
+                Terminal.StartDraft(s.id, "action", action.id);
                 return;
             }
             const idle = !action.stopOnSettle && Terminal.IdleForAction?.(s.id);

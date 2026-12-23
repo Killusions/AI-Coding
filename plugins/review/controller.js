@@ -107,7 +107,8 @@ exports.create = function (env, panel) {
         token.changes = hasChanges ? "present" : "empty";
         if (hasChanges && previous !== "present" && env.autoOpen.Get() && !env.Layout.Narrow()
             && env.Layout.PanelState("changes", sid) !== "visible") {
-            env.Layout.OpenPanel("changes", { sessionId: sid, background: true, mode: "select" });
+            const mode = env.Layout.RegionOpen(sid) ? "append" : "select";
+            env.Layout.OpenPanel("changes", { sessionId: sid, background: true, mode });
         }
     }
     async function inspect(s, requested, localOnly = false) {
