@@ -141,6 +141,7 @@ pub struct Settings {
     /// Which checkout of the current project a new session uses (`workspaces.worktree`).
     pub worktree: Worktree,
     pub worktree_base: WorktreeBase,
+    pub default_model: String,
     /// Where each project's last session started: "default" for main or a worktree directory.
     /// Older versions recorded only "workspace" for a worktree.
     pub last_used: BTreeMap<String, String>,
@@ -236,6 +237,7 @@ impl Default for Settings {
             start_in: StartIn::default(),
             worktree: Worktree::default(),
             worktree_base: WorktreeBase::default(),
+            default_model: String::new(),
             last_used: BTreeMap::new(),
             follow_up: FollowUp::default(),
             pinch_zoom: false,
@@ -324,6 +326,7 @@ impl Settings {
         m.insert("sharedSidePanel".into(), json!(self.shared_side_panel));
         m.insert("terminal".into(), json!({ "optionAsMeta": self.terminal_option_meta, "marks": self.terminal_marks, "leaderKey": self.terminal_leader_key }));
         m.insert("language".into(), json!(self.language));
+        m.insert("defaultModel".into(), json!(self.default_model));
         m.insert("workspaces".into(), json!({ "startIn": self.start_in.name(), "worktree": self.worktree.name(), "worktreeBase": self.worktree_base.name(), "lastUsed": self.last_used }));
         m.insert("followUpBehavior".into(), json!(self.follow_up.name()));
         m.insert("pinchZoom".into(), json!(self.pinch_zoom));
@@ -396,6 +399,7 @@ impl Settings {
             language: v["language"].as_str().filter(|l| opencode_i18n::locales().iter().any(|locale| locale.id() == *l)).map(str::to_owned),
             start_in: StartIn::parse(v["workspaces"]["startIn"].as_str()),
             worktree_base: WorktreeBase::parse(v["workspaces"]["worktreeBase"].as_str()),
+            default_model: v["defaultModel"].as_str().unwrap_or_default().to_owned(),
             worktree: match v["workspaces"]["worktree"].as_str() {
                 Some(name) => Worktree::parse(Some(name)),
                 None => Worktree::migrate(v["workspaces"]["defaultDestination"].as_str()),

@@ -23,6 +23,20 @@ const CATALOG_STALE_REFRESH: std::time::Duration = std::time::Duration::from_sec
 /// rapid double-clicks do not spam duplicate catalog requests.
 const PICKER_MISSING_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
+impl App {
+    fn default_thread_model(&self) -> Option<(&str, &str, &str)> {
+        if !self.picker_draft() {
+            return None;
+        }
+        let (provider, id) = self.settings.default_model.split_once('/')?;
+        let catalog = &self.composer_ext.pickers.catalog;
+        if !catalog.provider_order.is_empty() && !catalog.provider_order.iter().any(|p| p == provider) {
+            return None;
+        }
+        catalog.models.find_first_ref(provider, id).map(|_| (provider, id, ""))
+    }
+}
+
 impl PickerHost for App {
     fn knobs(&self) -> &rune_knobs::Knobs {
         &self.diag.knobs
@@ -76,7 +90,11 @@ impl PickerHost for App {
     }
     /// Desktop's order, not another session's model: a server with no sessions still names one.
     fn picker_fallback_model(&self) -> Option<ModelRef> {
-        self.composer_ext.pickers.fallback_model()
+        self.default_thread_model().map(|(provider, id, _)| ModelRef {
+            provider: provider.to_owned(),
+            id: id.to_owned(),
+            variant: String::new(),
+        }).or_else(|| self.composer_ext.pickers.fallback_model())
     }
     fn picker_subagent(&self) -> Option<(String, Selection)> {
         let Route::Session { id, .. } = rune::Tracked::untracked(&self.route) else { return None };
@@ -354,6 +372,7 @@ impl App {
                 let (p, i) = pk.remembered_speed_parts(&m.provider, &m.id);
                 (p, i, m.variant.as_str())
             })
+            .or_else(|| self.default_thread_model())
             .or_else(|| pk.fallback_model_ref())
             .unwrap_or(("", "", ""));
         let variant = pk.resolve_variant_ref(

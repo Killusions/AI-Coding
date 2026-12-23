@@ -369,9 +369,18 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-fn build_menu(s: &dyn SettingsHost, agent_id: &str, select_label: &str, default_label: &str) -> Menu {
+const DEFAULT_MODEL: &str = "";
+
+fn current_model(s: &dyn SettingsHost, agent_id: &str) -> String {
+    if agent_id == DEFAULT_MODEL {
+        return s.settings().default_model.clone();
+    }
     let server = &s.settings_pages().server.key;
-    let current = s.settings_pages().roles.current(server, agent_id).to_owned();
+    s.settings_pages().roles.current(server, agent_id).to_owned()
+}
+
+fn build_menu(s: &dyn SettingsHost, agent_id: &str, select_label: &str, default_label: &str) -> Menu {
+    let current = current_model(s, agent_id);
     let mut menu = Menu::new(select_label.to_owned())
         .align(Align::End)
         .gap(4.0)
@@ -388,7 +397,7 @@ fn build_menu(s: &dyn SettingsHost, agent_id: &str, select_label: &str, default_
         let mut sub = Menu::new(group_label.clone());
         for m in items {
             let base = [m.provider(), "/", m.id()].concat();
-            if m.variants.is_empty() {
+            if agent_id == DEFAULT_MODEL || m.variants.is_empty() {
                 let checked = current == base;
                 sub = sub.item(Item::new(base, m.name.to_string()).checked(checked));
             } else {
@@ -437,13 +446,16 @@ const _: Option<&dyn RoleRowOps> = None;
 fn on_role_pick(s: &mut dyn SettingsHost, agent_id: &str, picked: Option<&str>, tx: &mut Tx) {
     if let Some(val) = picked {
         tx.instant();
-        select(s, agent_id.to_owned(), val.to_owned());
+        if agent_id == DEFAULT_MODEL {
+            crate::change_settings(s, |settings| val.clone_into(&mut settings.default_model));
+        } else {
+            select(s, agent_id.to_owned(), val.to_owned());
+        }
     }
 }
 
 fn on_role_reset(s: &mut dyn SettingsHost, agent_id: &str, tx: &mut Tx) {
-    tx.instant();
-    select(s, agent_id.to_owned(), String::new());
+    on_role_pick(s, agent_id, Some(""), tx);
 }
 
 impl<H: SettingsHost + PopupHost + 'static> RoleRowOps for H {
@@ -474,8 +486,7 @@ impl<H: SettingsHost + PopupHost + 'static> RoleRowOps for H {
 
 #[inline(never)]
 fn role_model_row_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal, spec: RoleRowSpec) -> El {
-    let server = &s.settings_pages().server.key;
-    let current = s.settings_pages().roles.current(server, &spec.agent_id).to_owned();
+    let current = current_model(s, &spec.agent_id);
     let parsed = parse_agent_model_ref(&current);
     let selected = parsed.as_ref().and_then(|r| {
         s.models()
@@ -597,15 +608,27 @@ fn title_model_row(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
 
 #[inline(never)]
 fn title_model_section_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
+    let mut rows = vec![role_model_row_inner(s, ops, p, RoleRowSpec {
+        agent_id: DEFAULT_MODEL.to_owned(),
+        target: "settings-default-model".to_owned(),
+        title: "Default model".into(),
+        description: "Used for new threads when the agent has no model set.".into(),
+        clamp_description: false,
+        default_label: t!("settings.models.titleModel.automatic").to_owned(),
+        select_label: "Default model".into(),
+        reset_label: "Reset default model".into(),
+    })];
+    if !s.settings().model_roles() {
+        rows.push(title_model_row(s, ops, p));
+    }
     col()
         .key("settings-models-preferences")
         .w_full()
         .mb(12.0)
-        .child(crate::list(p, "settings-models-title-model-list", vec![title_model_row(s, ops, p)]))
+        .child(crate::list(p, "settings-models-title-model-list", rows))
 }
 
-/// Fallback title generation card on Settings > Models while the Model roles experiment is off
-/// (`TitleModelPreference`, `roles.tsx`).
+/// Global default and, when Model roles is off, the title generation model.
 #[inline]
 pub fn title_model_section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     title_model_section_inner(s, s, p)
