@@ -41,7 +41,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Tabs = ctx.GetService("Tabs");
     const Toast = ctx.GetService("Toast");
     const System = ctx.GetService("System");
-    require("./actions").register(ctx, { Sessions, Terminal, Server, Toast, System });
+    require("./actions").register(ctx, { Sessions, Terminal, Server, Toast, System, Tabs });
 
     ctx.AddSlot({
         at: "session.header", id: "terminal", order: 15,
@@ -53,7 +53,9 @@ module.exports = plugin.defineWindow((ctx) => {
                 key: `thread-terminal-${props.sessionId}`, icon: "terminal", label: "Toggle thread terminal",
                 help: "Toggle thread terminal (Ctrl+`)", size: "small", variant: "ghost-muted",
                 onPress: () => {
-                    if (Sessions.Routed()?.id === props.sessionId) {
+                    if (props.sessionId.startsWith("draft_")) {
+                        Terminal.StartDraft(props.sessionId, "");
+                    } else if (Sessions.Routed()?.id === props.sessionId) {
                         Terminal.Toggle();
                     }
                 },

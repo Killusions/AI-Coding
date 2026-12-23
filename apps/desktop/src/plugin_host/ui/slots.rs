@@ -302,6 +302,21 @@ pub fn slot_with_orders(
     render_ordered_pairs(app, p, found, |id| format!("slot:{name}:{id}:{session}"), ph, props, |_, _, built| built)
 }
 
+pub(crate) fn draft_terminal(app: &App, p: &Pal, id: &str) -> Vec<El> {
+    if cfg!(target_arch = "wasm32") { return Vec::new(); }
+    let mut found = find_slots(app, "session.header");
+    let plugins = rune::Tracked::untracked(&app.plugins);
+    found.retain(|(i, ..)| plugins.listed().any(|(index, plugin)| index == *i && plugin.manifest.id == "terminal"));
+    let directory = app.draft_dir();
+    let server = crate::plugin_host::services::session::server_id(crate::servers::runtime::active(app));
+    let project = app.draft_project().map_or("", |p| p.id.as_str());
+    render_ordered(app, p, found, |slot| format!("slot:session.header:{slot}:{id}"),
+        hash_of(&(id, directory, &server, project)), || map([
+            ("sessionId", Data::String(id.to_owned())), ("directory", Data::String(directory.to_owned())),
+            ("serverId", Data::String(server.clone())), ("projectId", Data::String(project.to_owned())),
+        ]))
+}
+
 /// Plugins' `home.main` slot content on the Home view.
 pub fn home_main_slots(app: &App, p: &Pal) -> Vec<El> {
     let Some(found) = some_slots(app, SlotName::HomeMain.as_str()) else { return Vec::new() };

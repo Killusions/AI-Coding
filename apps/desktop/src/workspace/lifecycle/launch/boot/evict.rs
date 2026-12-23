@@ -129,6 +129,10 @@ pub(super) fn on_live_connected(
         s.sync_catalogs(None);
     }
     use super::super::StartPage;
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::servers::runtime::desired(s) == *active_srv {
+        crate::session_menu::settlement::first_launch(s, tx);
+    }
     if crate::servers::runtime::desired(s) == *active_srv && s.launch.start_page != StartPage::Shown {
         let initial = std::mem::replace(&mut s.launch.start_page, StartPage::Shown);
         if *s.route == Route::Home && !s.settings_open() && !s.window.is_settings() && arg("--session").is_none() {

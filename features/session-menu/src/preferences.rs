@@ -120,6 +120,7 @@ enum State {
 }
 
 enum Event<'a> {
+    Import(&'a str, &'a [(String, i64, bool)]),
     HydrateBoot(Prefs),
     HydrateReady(Prefs),
     Set(Kind, &'a str, bool),
@@ -148,7 +149,7 @@ impl State {
             }
             (
                 state @ (Self::Booted { .. } | Self::BootedDirty { .. } | Self::Ready { .. }),
-                ev @ (Event::Set(..) | Event::HideUntilReply(..) | Event::HideUntil(..) | Event::ShowAgain(..) | Event::ShowExpired(..)),
+                ev @ (Event::Import(..) | Event::Set(..) | Event::HideUntilReply(..) | Event::HideUntil(..) | Event::ShowAgain(..) | Event::ShowExpired(..)),
             ) => {
                 let (mut prefs, mut generation, booted) = match state {
                     Self::Booted { prefs, generation } => (prefs, generation, Some(true)),
@@ -157,6 +158,22 @@ impl State {
                     Self::Waiting => unreachable!(),
                 };
                 let changed = match ev {
+                    Event::Import(server, rows) => {
+                        for (id, read, settle) in rows {
+                            let key = session_key(server, id);
+                            if *read > 0 {
+                                prefs.read_through.entry(key.clone()).and_modify(|t| *t = (*t).max(*read)).or_insert(*read);
+                            }
+                            if *settle && prefs.keep_open.binary_search(&key).is_err()
+                                && !prefs.hidden_until.contains_key(&key) && !prefs.hidden_until_reply.contains_key(&key)
+                            {
+                                prefs.hidden.push(key);
+                            }
+                        }
+                        prefs.hidden.sort_unstable();
+                        prefs.hidden.dedup();
+                        !rows.is_empty()
+                    }
                     Event::Set(kind, k, on) => prefs.apply(kind, k, on),
                     Event::HideUntilReply(k, at) => prefs.hide_until_reply(k, at),
                     Event::HideUntil(k, until) => prefs.hide_until(k, until),
@@ -347,6 +364,10 @@ pub fn poll(host: &mut dyn SessionMenuHost) -> bool {
 
 pub fn hidden(server: &ServerKey, id: &str) -> bool {
     PREFS.with_borrow(|state| state.has(Kind::Hidden, server.as_str(), id))
+}
+
+pub fn import_threads(host: &mut dyn SessionMenuHost, server: &ServerKey, rows: &[(String, i64, bool)]) {
+    mutate_with(Event::Import(server.as_str(), rows), &mut |op| dispatch_host(host, op));
 }
 
 pub fn unseen(server: &ServerKey, info: &opencode_kit::model::SessionInfo) -> bool {

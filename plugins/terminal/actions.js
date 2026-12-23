@@ -1,6 +1,6 @@
 const ui = require("@opencode/ui");
 
-exports.register = (ctx, { Sessions, Terminal, Server, Toast, System }) => {
+exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) => {
     const Store = ctx.GetService("Store");
     const Menu = ctx.GetService("Menu");
     const Layout = ctx.GetService("Layout");
@@ -16,6 +16,9 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System }) => {
         ?? entries.find((a) => !a.runOnWorktreeCreate && !a.runOnSettle)
         ?? entries.find((a) => !a.runOnSettle);
     const current = (s) => {
+        if (s.id.startsWith("draft_")) {
+            return Tabs.List().some((tab) => tab.active && tab.id === s.id && tab.directory === s.directory && tab.server === s.serverId);
+        }
         const active = Sessions.Routed();
         return active?.id === s.id && active.serverId === s.serverId && active.directory === s.directory;
     };
@@ -34,6 +37,10 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System }) => {
             return;
         }
         try {
+            if (s.id.startsWith("draft_")) {
+                Terminal.StartDraft(s.id, action.id);
+                return;
+            }
             const idle = !action.stopOnSettle && Terminal.IdleForAction?.(s.id);
             const pty = idle ? Terminal.Attach(idle) : Terminal.Create({ directory: s.directory, cwd: s.directory, title: action.name });
             if (!pty) {
@@ -117,10 +124,21 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System }) => {
         }
     }
 
+    ctx.AddCommand({
+        id: "draft-action", title: "Run new thread action", hidden: true,
+        run(input) {
+            const { session, action } = JSON.parse(input);
+            const s = Sessions.Routed();
+            if (s?.id !== session) { return; }
+            const entry = list(project(s)).find((item) => item.id === action);
+            if (entry) { run(s, entry); } else { Toast.Info("Action changed. Choose it again"); }
+        },
+    });
+
     ctx.AddSlot({
         at: "session.header", id: "actions", order: 12,
         render(_view, props) {
-            const s = Sessions.Get(props.sessionId);
+            const s = props.sessionId.startsWith("draft_") ? { ...props, id: props.sessionId } : Sessions.Get(props.sessionId);
             if (!s || !s.directory || s.id.startsWith("ses_terminal_")) { return null; }
             const key = project(s);
             const selected = primary(key, list(key));

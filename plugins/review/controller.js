@@ -6,9 +6,20 @@ exports.create = function (env, panel) {
     const writing = new Map();
     const comparisons = new Map();
     const auto = (mode) => !mode || mode === "auto";
+    async function statusFor(s) {
+        if (env.Server.IsLocal()) {
+            const status = await git(s, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"]);
+            if (status != null) {
+                return status.split("\0").filter(Boolean).map((row) => row.slice(3));
+            }
+        }
+        const status = await env.Server.RequestAsync("GET", "/api/vcs/status", null, { directory: s.directory, server: s.serverId });
+        return status.json?.data;
+    }
     function scopeFor(s, rows) {
         const comparison = comparisons.get(s.id);
-        if (comparison && (s.busy || comparison.server !== s.serverId || comparison.directory !== s.directory || comparison.messages !== s.messagesVersion)) {
+        if (comparison && (s.busy || comparison.server !== s.serverId || comparison.directory !== s.directory || comparison.messages !== s.messagesVersion
+            || (!rows.length && !writing.has(comparison.file)) || rows.some((path) => !comparison.paths.has(path)))) {
             comparisons.delete(s.id);
         }
         return rows.length && !comparisons.has(s.id) ? "git" : "branch";
@@ -111,18 +122,18 @@ exports.create = function (env, panel) {
             && env.Layout.PanelState("changes", s.id) !== "visible") {
             env.Layout.OpenPanel("changes", { sessionId: s.id });
         }
-        const status = await env.Server.RequestAsync("GET", "/api/vcs/status", null, options);
-        if (visit !== token || token.request !== request || !current(s) || !Array.isArray(status.json?.data)) {
+        const rows = await statusFor(s);
+        if (!valid() || !Array.isArray(rows)) {
             return;
         }
         const sid = s.id;
         env.branch = vcs.json?.data?.branch;
         const stored = env.source.Get(sid);
-        const scope = scopeFor(s, status.json.data);
+        const scope = scopeFor(s, rows);
         const mode = requested || stored.mode;
         const branch = mode === "branch" || ((!mode || mode === "auto") && scope === "branch");
-        const synced = !localOnly && !requested && !status.json.data.length && await syncDefault(s, valid);
-        const fetched = synced || (valid() && branch && (!localOnly || env.scopes[sid] !== scope)
+        const synced = !localOnly && !requested && !rows.length && await syncDefault(s, valid);
+        const fetched = synced || (valid() && branch && !localOnly
             && (requested || stored.base !== "main") && await refreshMain(s));
         if (visit !== token || token.request !== request || !current(s)) {
             return;
@@ -158,10 +169,9 @@ exports.create = function (env, panel) {
             if (s && current(s) && !s.busy && ++token.ticks >= 20) {
                 token.ticks = 0;
                 await inspect(s, false);
-            } else if (s && current(s) && (!mode || mode === "auto") && env.Layout.RegionOpen(s.id) && env.Server.IsLocal()) {
-                const status = await env.Server.RequestAsync("GET", "/api/vcs/status", null, { directory: s.directory, server: s.serverId });
-                const rows = status.json?.data;
-                if (token === visit && Array.isArray(rows) && env.scopes[s.id] && env.scopes[s.id] !== scopeFor(s, rows)) {
+            } else if (s && current(s) && auto(mode) && env.Layout.RegionOpen(s.id)) {
+                const rows = await statusFor(s);
+                if (token === visit && Array.isArray(rows) && env.scopes[s.id] !== scopeFor(s, rows)) {
                     await inspect(s, false, undefined, true);
                 }
             }
@@ -353,7 +363,9 @@ exports.create = function (env, panel) {
             state.text = env.editor.Text();
             const s = env.Sessions.Routed();
             if (state.text !== state.original && s?.id === state.sid && !s.busy && state.source !== "git" && auto(env.source.Get(s.id).mode)) {
-                comparisons.set(s.id, { server: s.serverId, directory: s.directory, messages: s.messagesVersion });
+                const paths = comparisons.get(s.id)?.paths || new Set();
+                paths.add(state.path);
+                comparisons.set(s.id, { server: s.serverId, directory: s.directory, messages: s.messagesVersion, paths, file: state.file });
                 env.scopes[s.id] = "branch";
             }
             task.spawn(() => apply(state));

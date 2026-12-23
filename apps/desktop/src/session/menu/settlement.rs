@@ -1,6 +1,59 @@
 use super::{SessionInfo, preferences};
 use crate::{App, servers::runtime};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn first_launch(s: &mut App, _: &mut rune::Tx) {
+    use opencode_feature_session_menu::preferences::import_threads;
+    use opencode_kit::client::SESSION_INDEX_PATH;
+    const NS: &str = "opencode.settings";
+    const KEY: &str = "initialThreadImport";
+    if !s.persists() || s.window.is_settings() || !s.live() || s.fixture_run.stage.is_some() { return; }
+    if !crate::storage::is_ready() {
+        let deliver = s.deliverer();
+        crate::storage::with_storage(move |_| deliver(Box::new(first_launch)));
+        return;
+    }
+    let server = runtime::active(s).clone();
+    let at = match crate::storage::json(NS, KEY) {
+        None if s.window.fresh => *s.now_ms,
+        Some(value) if value["server"] == server.as_str() => {
+            let Some(at) = value["at"].as_i64() else { return };
+            at
+        }
+        _ => return,
+    };
+    if at <= 0 { return; }
+    crate::storage::set_json(NS, KEY, &serde_json::json!({ "server": server.as_str(), "at": at }));
+    s.job_async(move |srv| async move {
+        let mut rows = Vec::new();
+        let mut path = SESSION_INDEX_PATH.to_owned();
+        let cutoff = at - 3 * 86_400_000;
+        loop {
+            let page = match srv.get(&path).await {
+                Ok(page) => page,
+                Err(error) => return Box::new(move |s: &mut App, _: &mut rune::Tx| {
+                    crate::status_toast::failed_wire(s, "Could not import threads", &error);
+                }) as crate::jobs::Apply,
+            };
+            for item in page["data"].as_array().into_iter().flatten() {
+                let info = opencode_kit::model::parse_session(item);
+                if info.parent.is_some() || info.is_archived() || info.created <= 0 || info.created > at { continue; }
+                let read = info.idle.get().filter(|&t| t <= at && info.unread()).unwrap_or_default();
+                let settle = info.busy.get() <= info.idle.get() && info.active_ms().max(info.updated) < cutoff;
+                if read > 0 || settle { rows.push((info.id.to_string(), read, settle)); }
+            }
+            let Some(next) = page["cursor"]["next"].as_str().filter(|c| !c.is_empty()) else { break };
+            path = format!("/api/session?cursor={}&limit=500", crate::switcher::encode(next));
+        }
+        Box::new(move |s: &mut App, _: &mut rune::Tx| {
+            if crate::storage::json(NS, KEY).is_some_and(|v| v["at"] == at && v["server"] == server.as_str()) {
+                import_threads(s, &server, &rows);
+                crate::storage::set_json(NS, KEY, &serde_json::Value::Bool(true));
+            }
+        }) as crate::jobs::Apply
+    });
+}
+
 fn idle(s: &App, id: &str) -> bool {
     !s.family_busy(id) && !s.has_live_family(id) && s.family_queued(id) == 0
         && s.family_requests(id) == (None, None) && s.working_job(id).is_none()

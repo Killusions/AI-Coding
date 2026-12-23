@@ -54,7 +54,7 @@ module.exports = plugin.defineWindow((ctx) => {
         autoOpen: Store.Value("autoOpen", true),
         autoPull: Store.Value("autoPull", {}),
         expand: Store.Value("panel", { expandMode: "collapse" }),
-        source: Store.SessionValue("session", {}),
+        source: Store.SessionValue("session", { mode: "auto" }),
     };
 
     // Track the routed session id via signal instead of calling `Sessions.Routed()` inside

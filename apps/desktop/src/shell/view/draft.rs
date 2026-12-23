@@ -236,7 +236,10 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
         .children(crate::speech::listening(s).then(draft_heading));
     #[cfg(not(target_arch = "wasm32"))]
     let root = root.children(crate::egg::view::under(s).into_iter().flatten());
-    let header = row().key("header").h(48.0).pl(14.0).center_y().child(collapsed_slot(s));
+    let mut header = row().key("header").w_full().h(48.0).px(14.0).gap(6.0).center_y().child(collapsed_slot(s));
+    if let Route::Draft(id) = &*s.route && !missing && !s.draft_dir().is_empty() {
+        header = header.child(el().grow(1.0)).children(crate::plugin_host::ui::slots::draft_terminal(s, p, id));
+    }
     let header = if chrome().sidebar_header() { header.window_drag_thresholded() } else { header };
     let root = root
         .child(header)

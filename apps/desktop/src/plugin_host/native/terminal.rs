@@ -163,6 +163,14 @@ impl binding::Service for TerminalServiceHost {
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     #[cfg(not(target_arch = "wasm32"))]
     if vmx.half.id.as_ref() == "terminal" && vmx.half.tier == opencode_plugin_runtime::sources::Tier::Bundled {
+        method(ctx, obj, "StartDraft", |ctx, args| {
+            let draft = arg_str(ctx, args, 0)?;
+            let action = arg_str(ctx, args, 1)?;
+            with_app("Terminal.StartDraft", |app| {
+                app.later(Box::new(move |s: &mut App, _: &mut Tx| s.start_draft_terminal(draft, action)));
+                Ok(Val::UNDEFINED)
+            })
+        });
         method(ctx, obj, "IdleForAction", |ctx, args| {
             let sid = arg_str(ctx, args, 0)?;
             let id = with_app("Terminal.IdleForAction", |app| {

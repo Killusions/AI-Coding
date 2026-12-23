@@ -10,6 +10,8 @@
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;
+#[cfg(not(target_arch = "wasm32"))]
+mod terminal;
 
 pub use opencode_runtime::machines::new_session::FAILED;
 pub(crate) use opencode_runtime::machines::new_session::Place;
