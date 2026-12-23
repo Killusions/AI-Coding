@@ -183,8 +183,8 @@ pub fn apply_app_icon() {
     }
     #[cfg(all(target_os = "macos", not(bundle_assets)))]
     if !crate::headless() {
-        // Supply the original padded artwork directly so macOS does not add a second plate.
-        {
+        // Let macOS render the bundle icon consistently in the Dock and Finder.
+        if !std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS"))) {
             // Keep `.icns` as `const` so only the 512×512 `ic09` PNG (with Dock inset/shadow) ships.
             const ICNS: &[u8] = include_bytes!("../../../../../../AI-Coding.icns");
             const SPAN: (usize, usize) = ic09_span(ICNS);
