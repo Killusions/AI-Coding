@@ -31,6 +31,13 @@ mod shortcuts_split;
 mod worktrees_split;
 
 impl App {
+    pub(crate) fn refresh_settings_permissions(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.settings_open() && self.kernel.slots.untracked(&SETTINGS_PAGES).page == pages::Page::General {
+            pages::computer_use::refresh(self);
+        }
+    }
+
     pub fn settings_open(&self) -> bool {
         self.kernel.slots.get(&SETTINGS_SCREEN).is_open()
     }
@@ -344,6 +351,10 @@ impl Feature<App> for SettingsFeature {
                 .with_dismiss(|s, tx| split::dismiss_overlay(s, tx, SettingsOverlay::ProviderRemoval)),
         );
         use crate::tick::stage;
+        #[cfg(target_os = "macos")]
+        builder.schedule(stage::INGEST_LOCAL, "settings.computer_use", |s, _, _| {
+            s.settings_open() && pages::computer_use::poll(s)
+        });
         builder.schedule(stage::INGEST_LOCAL, "settings.split", |s, _, tx| {
             #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
             {

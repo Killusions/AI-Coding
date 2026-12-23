@@ -669,6 +669,7 @@ fn window_with_boot(mut w: Window, frame: Option<Frame>, boot: BootHandoff) -> W
             s.window.focused = focused;
             super::set_focused(&s.window.id, focused);
             if focused {
+                s.refresh_settings_permissions();
                 if was_hidden {
                     s.on_window_shown(Some(tx));
                 }

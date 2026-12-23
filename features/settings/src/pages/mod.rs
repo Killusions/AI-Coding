@@ -8,6 +8,8 @@ pub mod console_link;
 pub mod experimental;
 pub mod extensions;
 pub mod general;
+#[cfg(target_os = "macos")]
+pub mod computer_use;
 pub mod go_usage;
 pub mod models;
 pub mod notifications;
@@ -42,6 +44,8 @@ pub use route::{ExtensionsTab, Page};
 /// What the pages hold while Settings is open.
 #[derive(Default)]
 pub struct State {
+    #[cfg(target_os = "macos")]
+    pub(crate) computer_use: computer_use::State,
     pub page: Page,
     /// Models' search (`settings-filter-search`).
     pub search: TextEdit,
@@ -145,6 +149,8 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         host.switch_server(&key);
     }
     match &page {
+        #[cfg(target_os = "macos")]
+        Page::General => computer_use::refresh(host),
         Page::Providers => {
             host.sync_catalogs(None);
             go_usage::load(host);

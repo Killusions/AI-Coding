@@ -439,6 +439,11 @@ pub(crate) fn render_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, 
         }
         PreferenceControl::Choice(ch) => pages::select_choice(s, p, row.key.control, title, &ch),
     };
+    #[cfg(target_os = "macos")]
+    if row.key.target == "settings-computer-use" {
+        let (description, control) = crate::pages::computer_use::controls(s, p, control, &description);
+        return (row.key.target, crate::setting(p, row.key.target, title, &description, control));
+    }
     (row.key.target, crate::setting(p, row.key.target, title, &description, control))
 }
 

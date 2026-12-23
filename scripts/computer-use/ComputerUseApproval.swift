@@ -1,4 +1,27 @@
 import AppKit
+import ApplicationServices
+
+// Like the embedded driver, this direct child inherits the desktop app's TCC identity.
+if let mode = CommandLine.arguments.dropFirst().first {
+    guard mode == "--status" || mode == "--grant" else { exit(1) }
+    if mode == "--grant" {
+        let pane: String?
+        if !AXIsProcessTrusted() {
+            let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+            pane = "Accessibility"
+        } else if !CGPreflightScreenCaptureAccess() {
+            pane = CGRequestScreenCaptureAccess() ? nil : "ScreenCapture"
+        } else {
+            pane = nil
+        }
+        if let pane, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    print(AXIsProcessTrusted(), CGPreflightScreenCaptureAccess())
+    exit(0)
+}
 
 struct Request: Decodable {
     let pid: Int32?
