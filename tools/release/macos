@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $(uname -sm) == 'Darwin arm64' ]] || { echo 'An Apple silicon Mac is required.' >&2; exit 1; }
+archive=ai-coding-macos-arm64.tar.gz
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_STRIP=symbols
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+bash scripts/package-ai-coding.sh release
+mkdir -p dist
+COPYFILE_DISABLE=1 tar -czf "dist/$archive" LICENSE README.md THIRD_PARTY_NOTICES.md assets/ai-coding.png assets/ai-coding-demo.png -C target/release 'AI Coding (Beta).app'
+cd dist
+shasum -a 256 "$archive" > "$archive.sha256"
+shasum -a 256 -c "$archive.sha256"

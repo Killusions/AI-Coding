@@ -1,0 +1,27 @@
+id = "forge"
+name = "Source control"
+app = "app.js"
+version = "1.0.0"
+contract = "1.0"
+description = "GitHub and GitLab connections and review watches"
+
+[[stores]]
+name = "hosts"
+
+[[stores]]
+name = "watches"
+
+[[stores]]
+name = "links"
+
+[[stores]]
+name = "settleOnMerge"
+
+[[stores]]
+name = "inactiveDays"
+
+[[stores]]
+name = "keepReviews"
+
+[[stores]]
+name = "ignoredReview"

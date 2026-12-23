@@ -1,0 +1,49 @@
+name: CI and macOS release
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.15.0"
+      - name: Check desktop and plugins
+        run: |
+          cargo --version
+          scripts/guardrails.sh
+          ruby -c Casks/ai-coding.rb
+      - name: Build and verify Apple silicon app
+        run: |
+          tools/release/macos
+          app='target/release/AI Coding (Beta).app'
+          codesign --verify --strict --deep "$app"
+          cmp AI-Coding.icns "$app/Contents/Resources/icon.icns"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+            test "v$version" = "$GITHUB_REF_NAME"
+            grep -Fq "version \"$version\"" Casks/ai-coding.rb
+          fi
+      - name: Publish app and checksum
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          name: AI Coding (Beta) ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/ai-coding-macos-arm64.tar.gz
+            dist/ai-coding-macos-arm64.tar.gz.sha256

@@ -1,0 +1,137 @@
+const ui = require("@opencode/ui");
+
+exports.register = (ctx, { Sessions, Terminal, Server, Toast, System }) => {
+    const Store = ctx.GetService("Store");
+    const Menu = ctx.GetService("Menu");
+    const Layout = ctx.GetService("Layout");
+    const Dialog = ctx.GetService("Dialog");
+    const defaults = Store.Value("profileActions", []);
+    const actions = Store.Value("actions", {});
+    const last = Store.Value("lastAction", {});
+    const name = ctx.CreateEditor("");
+    const command = ctx.CreateEditor("");
+    const project = (s) => JSON.stringify([s.serverId, s.projectId || s.directory]);
+    const list = (key) => actions.Get()[key] ?? actions.Get().global ?? defaults.Get();
+    const primary = (key, entries) => entries.find((a) => a.id === last.Get()[key])
+        ?? entries.find((a) => !a.runOnWorktreeCreate && !a.runOnSettle)
+        ?? entries.find((a) => !a.runOnSettle);
+    const current = (s) => {
+        const active = Sessions.Routed();
+        return active?.id === s.id && active.serverId === s.serverId && active.directory === s.directory;
+    };
+
+    function run(s, action) {
+        if (!current(s)) {
+            Toast.Info("Thread changed. Choose the action again");
+            return;
+        }
+        if (!Server.IsLocal()) {
+            Toast.Info("Actions require a local server. Check local-servers.json for this connection");
+            return;
+        }
+        if (!Terminal.Available() || !Server.CanWrite()) {
+            Toast.Info("Terminal input is disabled in this read-only window");
+            return;
+        }
+        try {
+            const idle = !action.stopOnSettle && Terminal.IdleForAction?.(s.id);
+            const pty = idle ? Terminal.Attach(idle) : Terminal.Create({ directory: s.directory, cwd: s.directory, title: action.name });
+            if (!pty) {
+                Toast.Error("Terminal unavailable", "Select the thread and try again");
+                return;
+            }
+            Layout.OpenPanel("main", { sessionId: s.id, instance: pty.Id, pane: "bottom", background: true, mode: "select" });
+            pty.Write(`\x1b[200~${action.command}\x1b[201~\r`);
+            last.Set({ ...last.Get(), [project(s)]: action.id });
+        } catch (error) {
+            Toast.Error("Could not run action", String(error));
+        }
+    }
+
+    function edit(scope, item) {
+        name.SetText(item?.name || "");
+        command.SetText(item?.command || "");
+        Dialog.Open("action", { scope, id: item?.id });
+    }
+    ctx.AddDialog({
+        id: "action", title: "Terminal action", size: "normal",
+        render(_view, props) {
+            const { scope, id } = props.data;
+            const save = (remove) => {
+                const entries = list(scope).slice();
+                const index = entries.findIndex((item) => item.id === id);
+                if (remove) {
+                    if (index < 0) { return; }
+                    entries.splice(index, 1);
+                } else {
+                    const title = name.Text().trim();
+                    const script = command.Text().trim();
+                    if (!title || !script) { Toast.Info("Enter a name and a command"); return; }
+                    entries[index < 0 ? entries.length : index] = {
+                        ...entries[index], id: id || System.RandomId(), name: title, command: script,
+                    };
+                }
+                actions.Set({ ...actions.Get(), [scope]: entries });
+                Dialog.Close();
+            };
+            return ui.col({ pad: 16, gap: 12, w: "full" }, [
+                ui.text(scope === "global" ? "All projects" : "This project"),
+                ui.field({ editor: name, label: "Name", placeholder: "Action name" }),
+                ui.field({ editor: command, label: "Command", placeholder: "Shell command", multiline: true, h: 104 }),
+                ui.row({ gap: 8 }, [
+                    ...(id ? [ui.button({ text: "Delete", variant: "danger", onPress: () => save(true) })] : []),
+                    ui.button({ text: "Cancel", onPress: () => Dialog.Close() }),
+                    ui.button({ text: "Save", variant: "primary", onPress: () => save(false) }),
+                ]),
+            ]);
+        },
+    });
+
+    async function choose(s, anchorKey) {
+        const key = project(s);
+        const entries = list(key);
+        const selectedAction = primary(key, entries);
+        const items = entries.map((a, i) => ({ id: `run:${i}`, title: a.name, checked: a === selectedAction }));
+        items.push({ id: "project", title: "Edit project actions…" }, { id: "global", title: "Edit global actions…" });
+        const choice = await Menu.OpenAsync({ anchorKey, items, minWidth: 220 });
+        if (!choice || !current(s)) { return; }
+        if (choice.startsWith("run:")) {
+            run(s, entries[Number(choice.slice(4))]);
+            return;
+        }
+        const scope = choice === "global" ? "global" : key;
+        const available = list(scope);
+        const options = available.map((a, i) => ({ id: String(i), title: a.name }));
+        options.push({ id: "add", title: "Add action…" });
+        if (actions.Get()[scope]) {
+            options.push({ id: "reset", title: scope === "global" ? "Restore profile actions" : "Use global actions" });
+        }
+        const selected = await Menu.OpenAsync({ anchorKey, items: options, minWidth: 220 });
+        if (!selected || !current(s)) { return; }
+        if (selected === "reset") {
+            const updated = { ...actions.Get() };
+            delete updated[scope];
+            actions.Set(updated);
+        } else {
+            edit(scope, selected === "add" ? undefined : available[Number(selected)]);
+        }
+    }
+
+    ctx.AddSlot({
+        at: "session.header", id: "actions", order: 12,
+        render(_view, props) {
+            const s = Sessions.Get(props.sessionId);
+            if (!s || !s.directory || s.id.startsWith("ses_terminal_")) { return null; }
+            const key = project(s);
+            const selected = primary(key, list(key));
+            const anchor = "thread-actions";
+            const menu = () => choose(s, anchor);
+            return ui.row({ key: "thread-action-split", h: 26, align: "center", radius: 6, border: "border-weak", borderWidth: 1 }, [
+                ui.button({ key: "thread-action-primary", size: "small", text: selected?.name || "Actions", icon: selected ? "play" : undefined, maxW: 160, variant: "ghost",
+                    help: selected ? `Run ${selected.name}` : "Project actions", onPress: selected ? () => run(s, selected) : menu }),
+                ui.row({ w: 1, h: 16, fill: "border-weak" }, []),
+                ui.iconButton({ key: anchor, size: "small", icon: "chevron-down", label: "Choose action", variant: "ghost-muted", onPress: menu }),
+            ]);
+        },
+    });
+};
