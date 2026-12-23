@@ -209,7 +209,7 @@ exports.register = function (ctx, app) {
                 reviewer: who, reviewedHead: old?.reviewer === who ? old.reviewedHead : undefined, until: mode, token });
             if (watchService.State() === "active") { watchService.Get().start(token); }
         }
-        return { url, watching: true, until: mode };
+        return { url, watching: true, until: mode, checks: true, comments: true, reviewer: who || undefined };
     }
 
     const reading = new Set();
@@ -259,16 +259,22 @@ exports.register = function (ctx, app) {
         }
     }
 
-    async function tick() {
+    function pollWatches() {
+        if (writable()) {
+            for (const w of watches.Get()) {
+                task.spawn(() => check(w));
+            }
+        }
+        task.delay(30, pollWatches);
+    }
+
+    async function pollLinks() {
         try {
             if (writable()) {
-                for (const w of watches.Get()) {
-                    await check(w);
-                }
                 await syncLinks();
             }
         } finally {
-            task.delay(120, tick);
+            task.delay(120, pollLinks);
         }
     }
     if (app) {
@@ -278,7 +284,8 @@ exports.register = function (ctx, app) {
                 if (watch) { task.spawn(() => check(watch)); }
             },
         });
-        task.delay(1, tick);
+        task.delay(1, pollWatches);
+        task.delay(1, pollLinks);
         return;
     }
     const watchService = Contracts.Use("forge");
@@ -490,7 +497,9 @@ exports.register = function (ctx, app) {
                     ui.row({ grow: 1, minW: 0, role: "link", help: w.url, onPress: () => {
                         if (r) { System.OpenExternal(w.url); }
                     } }, [ui.text(label, { size: 12, color: "text-interactive", noWrap: true, fadeOut: true })]),
-                    ui.text(w.phase, { size: 12, color }),
+                    ui.text(w.reviewer ? `@${w.reviewer} ${w.head && w.reviewedHead === w.head ? "reviewed" : "pending"}` : "Comments on",
+                        { size: 12, color: "text-muted", noWrap: true, fadeOut: true }),
+                    ui.text(w.phase === "awaiting reviewer" ? "CI passed" : w.phase, { size: 12, color }),
                     ui.button({ key: `stop-watch-${w.token}`, text: "Stop", size: "small", help: `Stop watching ${label}`,
                         disabled: !Server.CanWrite(), onPress: () => {
                             if (watches.Get().some((entry) => entry.token === w.token)) { replace(w.key, undefined); }

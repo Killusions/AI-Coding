@@ -105,7 +105,7 @@ exports.step = (watch, snapshot, now) => {
     const waiting = watch.reviewer && !(watch.reviewedHead === snapshot.head || snapshot.remarks.some((r) =>
         r.by?.toLowerCase() === watch.reviewer.toLowerCase() && (r.head ? r.head === snapshot.head : r.at >= (moved ? now : watch.headSince || watch.started))));
     const ci = checks.kind === "registering" ? "pending" : checks.ci || "none";
-    const phase = waiting && ci === "passed" ? "awaiting reviewer" : `CI ${ci}`;
+    const phase = `CI ${ci}`;
     const next = { ...watch, phase, head: snapshot.head, headSince: moved ? now : watch.headSince || watch.started,
         reviewedHead: waiting ? undefined : snapshot.head, checks, conflict, rebase, removal: removal?.id || watch.removal,
         wakes, through, ids, failures: 0 };
