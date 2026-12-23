@@ -61,7 +61,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons))
     });
     let has_marks = !sec.unread.is_empty();
-    let projectless = matches!(heading, SectionHeading::Project { project_id: None, .. }) && crate::start_location::no_project(s);
+    let projectless = matches!(heading, SectionHeading::Project { project_id: None, .. });
     // Recent can be cleared out in one go: each session comes back on its next reply.
     let hide_all = matches!(heading, SectionHeading::Status(StatusBucket::Idle)) && !(sec.unread.is_empty() && sec.read.is_empty());
     // A project's group, in either sort, has the project's + and menu (`project_head`).

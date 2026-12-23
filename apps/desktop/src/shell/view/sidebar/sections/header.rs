@@ -132,10 +132,10 @@ fn action_end_slot(p: &Pal, status: Option<TabItemStatus>, action: El) -> El {
 }
 
 /// Project group `section`'s new session: in `project`'s folder on its tabs' server, or a scratch
-/// folder for No project where the server allows one.
+/// folder for No project.
 pub(super) fn group_place(s: &App, section: &Section, tabs: &[usize], project: Option<&model::Project>) -> Option<(ServerKey, Place)> {
     if section.id == sec::model::GROUP {
-        return crate::start_location::no_project(s).then(|| (crate::servers::runtime::active(s).clone(), Place::Scratch));
+        return Some((crate::servers::runtime::active(s).clone(), Place::Scratch));
     }
     let server = tabs.first().and_then(|&i| s.tabs.get(i))?.server.clone();
     Some((server, Place::Project(project?.clone())))
@@ -246,7 +246,6 @@ pub(super) fn header(s: &App, p: &Pal, section: &Section, tabs: &[usize], hidden
         (icons_ver, project_key),
         (section.id.as_str(), section.name.as_str(), collapsed, collapsed.then_some(count)),
         (status, hidden_sec, s.settings.new_navigation.show_count),
-        (section.id == sec::model::GROUP).then(|| crate::start_location::no_project(s)),
         (hd.direct, hd.member, hd.dissolving, shift_bits),
     )
         .hash(&mut h);

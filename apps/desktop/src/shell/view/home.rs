@@ -140,7 +140,7 @@ pub(super) fn shared_stamp(s: &App, p: &Pal) -> u64 {
     (
         super::shell_region_stamp(p),
         crate::speech::listening(s),
-        (crate::start_location::no_project(s), s.settings.start_in, crate::start_location::server_directory(s)),
+        (s.settings.start_in, crate::start_location::server_directory(s)),
         (super::project_servers_stamp(), crate::projects::home::store_version(), s.session_search.version()),
         crate::plugin_host::ui::slots::slot_surfaces_version(s, opencode_plugin_spec::SlotName::HomeMain),
         ["home-projects-scroll", "home-projects-menu-scroll", "home-search-list", "browse-projects-scroll"]
@@ -269,7 +269,6 @@ fn gutter_end(panel: f32, grid_max: f32, pad: f32) -> f32 {
 /// `HomeSessionsView`: the sticky search header, then the sessions grouped by day.
 fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Tier, scoped: bool, width: f32, window_h: f32) -> El {
     let show_project = selected.is_none();
-    let can_create = selected.is_some() || !s.used_projects().is_empty() || crate::start_location::no_project(s);
     let open = s.kernel.slots.get(&crate::restore::RESTORE).inbox.home_automations;
     let groups = s.home_groups(selected);
     let (nav_ids, nav_ids_ver) = row::cached_nav_ids(&groups, open);
@@ -280,7 +279,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     // `sticky top-0 bg-base pb-1 pt-6 md:pb-3 md:pt-12`.
     let mut header = col().key("home-sessions-header").w_full().pt(tier.pick(24.0, 48.0)).pb(tier.pick(4.0, 12.0)).fill(p.bg_base).sticky_top(0.0);
     let home_main = crate::plugin_host::home_main_slots(s, p);
-    let show_new_btn = !groups.is_empty() && can_create;
+    let show_new_btn = !groups.is_empty();
     header = header.child(search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped));
     if show_new_btn && home_main.is_empty() {
         // `absolute right-0 top-[108px] z-20`: on the first group's line, staying while the list
@@ -384,7 +383,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     } else if count == 0 && !waiting {
         // A scoped history read shouldn't unmount New session or flash a blank column
         // between two empty projects. Don't claim a populated server has no results yet.
-        list = list.child(empty(p, can_create, project_loading && !s.sessions.is_empty()));
+        list = list.child(empty(p, project_loading && !s.sessions.is_empty()));
     }
     // The focused server's list phase (`load-machine.ts`): placeholder rows while it connects, a
     // notice while it can't be reached, signs us out or is too old, or its list failed.
@@ -450,19 +449,16 @@ fn new_session_button(p: &Pal) -> El {
 /// and, when a session can start, a neutral New session button. Official's `home-sessions-list`
 /// carries `-mr-3` while `HomeSessionsEmpty` uses `px-6` without the non-empty list's `pr-3`,
 /// shifting its centre +6 pt (`pl(36.0).pr(24.0)`).
-fn empty(p: &Pal, can_create: bool, loading: bool) -> El {
+fn empty(p: &Pal, loading: bool) -> El {
     let caption = |el: El| if loading { el.opacity(0.0).a11y_hidden() } else { el };
-    let mut e = col().key("home-empty").w_full().pl(36.0).pr(24.0).pt(52.0).gap(16.0).items_center()
+    col().key("home-empty").w_full().pl(36.0).pr(24.0).pt(52.0).gap(16.0).items_center()
         .child(caption(text(t!("home.sessions.empty")).font(UI_MED).color(p.text)))
-        .child(caption(text(t!("home.sessions.empty.description")).font(UI.lh(20.0)).color(p.muted).mb(4.0)));
-    if can_create {
-        e = e.child(
+        .child(caption(text(t!("home.sessions.empty.description")).font(UI.lh(20.0)).color(p.muted).mb(4.0)))
+        .child(
             new_session_row(p, "home-empty-new", 11.0, p.text, p.text, UI_MED.lh(20.0))
                 .fill(p.q.neutral)
                 .elevate(opencode_ui::toast::neutral_lift(p)),
-        );
-    }
-    e
+        )
 }
 
 /// `HomeSessionsUnavailable`: centred 52 below the list's top, 16 apart: the title (13 at 530),
