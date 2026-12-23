@@ -159,17 +159,24 @@ module.exports = plugin.defineWindow((ctx) => {
         id: "search", title: "Search files", group: I18n.T("command.category.view"),
         section: "session", requiresSession: true, run: () => search(),
     });
+    const hasSession = (sid) => Boolean(sid) && Sessions.Get(sid) != null;
     ctx.AddMenuItem({
         menu: "session.panel",
         id: "open",
+        title: I18n.T("command.open"),
+        icon: "file-tree",
+        keybind: "file.browse",
+        order: 30,
+        when: hasSession,
+        run: (sid) => browse(sid),
+    });
+    ctx.AddMenuItem({
+        menu: "session.panel",
+        id: "search",
         title: "Search files",
         icon: "magnifying-glass",
-        order: 30,
-        when(sid) {
-            return Boolean(sid) && Sessions.Get(sid) != null;
-        },
-        run(sid) {
-            search(sid);
-        },
+        order: 31,
+        when: hasSession,
+        run: (sid) => search(sid),
     });
 });

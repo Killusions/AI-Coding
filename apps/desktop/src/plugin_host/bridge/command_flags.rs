@@ -127,7 +127,7 @@ fn lookup_panel_menu(plugin_id: &str, key: &str, flag: &str) -> Option<LauncherM
         // `plugins/terminal/init.js`: `Sessions.Get(sid) != null && Terminal.Available()`.
         ("terminal", "terminal.new", "when") => Some(LauncherMenuFlag::SessionAndTerminalAvailable),
         // `plugins/file/init.js`: `Sessions.Get(sid) != null`.
-        ("file", "file.open", "when") => Some(LauncherMenuFlag::SessionExists),
+        ("file", "file.open" | "file.search", "when") => Some(LauncherMenuFlag::SessionExists),
         _ => None,
     }
 }
