@@ -42,6 +42,7 @@ enum Phase {
         cursor: usize,
         editor: editor::Editor,
         menu: Menu,
+        ghost: Option<String>,
     },
     Running,
 }
@@ -100,6 +101,7 @@ impl Shell {
         frame: vt::IntegrationEvent,
         model: &mut TerminalModel,
         events: &mut Vec<VtEvent>,
+        cols: usize,
     ) {
         let Ok(bytes) = BASE64_URL_SAFE_NO_PAD.decode(frame.payload) else {
             return;
@@ -135,6 +137,7 @@ impl Shell {
                 cursor: 0,
                 editor: editor::Editor::default(),
                 menu: Menu::Closed,
+                ghost: None,
             };
         }
         match frame.name.as_str() {
@@ -153,6 +156,7 @@ impl Shell {
                     cursor,
                     editor,
                     prompt_lines,
+                    ghost,
                     ..
                 } = &mut self.phase
                     && let Some(line) = data["text"].as_str()
@@ -174,6 +178,14 @@ impl Shell {
                         *menu = Menu::Closed;
                         *cursor = at;
                         line.clone_into(text);
+                        *ghost = None;
+                        if !line.is_empty() && !line.contains(['\n', '\r']) && at == line.chars().count()
+                            && editor.selection(line).is_none() && data["keymap"] != "vicmd"
+                        {
+                            let candidate = self.history.suggestion(line).or_else(|| data["suggestion"].as_str());
+                            *ghost = candidate.filter(|s| s.starts_with(line) && s.len() > line.len()
+                                && !s.chars().any(char::is_control) && s.chars().count() < cols).map(str::to_owned);
+                        }
                     }
                 }
             }
@@ -206,7 +218,7 @@ impl Shell {
                     let cursor = item["cursor"].as_u64().map_or(len, |n| len.min(n as usize));
                     items.push((value.to_owned(), cursor));
                 }
-                if items.is_empty() {
+                if items.is_empty() && data["more"] != true {
                     *menu = Menu::Closed;
                 }
             }
@@ -265,11 +277,13 @@ impl Shell {
             text,
             cursor,
             editor,
+            ghost,
             ..
         } = &mut self.phase
         else {
             return None;
         };
+        let suggestion = ghost.take();
         if matches!(menu, Menu::Closed)
             && let Some(bytes) = editor.key(text, *cursor, key)
         {
@@ -291,6 +305,10 @@ impl Shell {
             *menu = Menu::Closed;
             return Some(Vec::new());
         }
+        if matches!(menu, Menu::Loading) && matches!(key.key, Key::ArrowUp | Key::ArrowDown | Key::ArrowRight | Key::Tab | Key::Enter) {
+            if key.key == Key::ArrowRight { *menu = Menu::Closed; }
+            return Some(Vec::new());
+        }
         if let Menu::Open { items, selected } = menu {
             match key.key {
                 Key::ArrowDown | Key::ArrowUp => {
@@ -305,8 +323,8 @@ impl Shell {
                     }
                     return Some(Vec::new());
                 }
-                Key::Enter | Key::Tab => {
-                    let (line, cursor) = &items[*selected];
+                Key::Enter | Key::Tab | Key::ArrowRight if !key.shift && !key.cmd => {
+                    let Some((line, cursor)) = items.get(*selected) else { return Some(Vec::new()) };
                     let bytes = replace(line, *cursor);
                     *menu = Menu::Closed;
                     return Some(bytes);
@@ -323,7 +341,7 @@ impl Shell {
             return Some(b"\x1b[97~".to_vec());
         }
         *menu = Menu::Closed;
-        if key.key == Key::ArrowDown && !key.shift {
+        if matches!(key.key, Key::ArrowUp | Key::ArrowDown) {
             return Some(Vec::new());
         }
         if key.shift && key.key == Key::Enter {
@@ -337,7 +355,8 @@ impl Shell {
         }
         if key.key == Key::ArrowRight
             && *cursor == text.chars().count()
-            && let Some(line) = self.history.suggestion(text)
+            && !key.shift && !key.cmd
+            && let Some(line) = suggestion.as_deref()
         {
             return Some(replace(line, line.chars().count()));
         }
@@ -366,6 +385,7 @@ impl Shell {
             cursor,
             menu,
             editor,
+            ghost,
         } = &mut self.phase
         {
             let mut first =
@@ -398,19 +418,22 @@ impl Shell {
             view.row_wrapped.rotate_right(shift);
             view.cursor_row += shift;
             snap.input_row = Some((view.rows - input) as u16);
-            if matches!(menu, Menu::Closed)
-                && *cursor == text.chars().count()
-                && let Some(line) = self.history.suggestion(text)
-            {
-                snap.ghost = Some(line[text.len()..].to_owned());
-            }
             self.history.compose(view, snap, input, offset, None);
             editor.layout(view, text, *cursor, snap);
+            let preview = match menu {
+                Menu::Open { items, selected } => items.get(*selected).map(|item| item.0.as_str()),
+                Menu::Closed if *cursor == text.chars().count() => ghost.as_deref(),
+                _ => None,
+            };
+            if let Some(line) = preview {
+                editor.preview(text, line, view, snap);
+            }
         }
         if let Phase::Editing {
             menu: Menu::Open { items, selected },
             ..
         } = &self.phase
+            && !items.is_empty()
         {
             let start = selected.saturating_sub(13);
             snap.suggestions = Some((

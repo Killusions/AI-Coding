@@ -7,6 +7,25 @@ pub(super) struct History {
     entries: VecDeque<Entry>,
     bytes: usize,
     layout: Option<Box<Layout>>,
+    focus: Focus,
+}
+
+#[derive(Default, Clone, Copy)]
+enum Focus {
+    #[default]
+    Input,
+    Block(usize),
+}
+
+impl Focus {
+    fn step(&mut self, delta: isize, count: usize) {
+        let at = match *self {
+            Self::Input => count,
+            Self::Block(index) => index,
+        };
+        let next = at.saturating_add_signed(delta);
+        *self = if next < count { Self::Block(next) } else { Self::Input };
+    }
 }
 
 struct Entry {
@@ -23,8 +42,38 @@ struct Layout {
     live: Option<(u64, String)>,
 }
 
+impl Layout {
+    fn scrollback(&self) -> usize {
+        // The first command starts on the last row. The rows above it are alignment padding.
+        let padding = (self.size.1 as u64 - 1).saturating_sub(self.screen.discarded_rows());
+        self.screen.scrollback_len().saturating_sub(padding as usize)
+    }
+}
+
 impl History {
+    pub(super) fn navigate(&mut self, delta: isize) -> usize {
+        let Some(layout) = &self.layout else { return 0 };
+        let first = layout.headers.partition_point(|row| *row < layout.screen.discarded_rows());
+        self.focus.step(delta, layout.headers.len());
+        let Focus::Block(index) = self.focus else { return 0 };
+        let Some(row) = layout.headers.get(index.max(first)) else {
+            self.focus = Focus::Input;
+            return 0;
+        };
+        self.focus = Focus::Block(index.max(first));
+        (layout.screen.visible_row_start().saturating_sub(*row) as usize).min(layout.scrollback())
+    }
+
+    pub(super) fn focus_input(&mut self) {
+        self.focus = Focus::Input;
+    }
+
+    pub(super) fn scrollback(&self) -> usize {
+        self.layout.as_deref().map_or(0, Layout::scrollback)
+    }
+
     pub(super) fn push(&mut self, command: &str, mut output: String, mark: CommandMark) {
+        self.focus_input();
         output.truncate(output.trim_end_matches(['\r', '\n']).len());
         if output.len() > 512 * 1024 {
             let start = output.ceil_char_boundary(output.len() - 512 * 1024);
@@ -92,6 +141,8 @@ impl History {
     ) {
         let size = (view.cols, view.rows - input);
         if size.1 == 0 {
+            self.layout = None;
+            *offset = 0;
             return;
         }
         if self.layout.as_ref().is_none_or(|layout| {
@@ -143,19 +194,44 @@ impl History {
                 .process_bytes(&block.output.as_bytes()[previous.len()..]);
             *previous = block.output;
         }
-        *offset = (*offset).min(layout.screen.scrollback_len());
-        let history = layout.screen.snapshot_scrolled(*offset);
+        *offset = (*offset).min(layout.scrollback());
+        let mut history = layout.screen.snapshot_scrolled(*offset);
+        // Completed blocks end in a spacer above the pinned input, even while scrolling.
+        let visible = if input > 0 && size.1 > 1 {
+            if *offset > 0 {
+                history.cells[size.1 - 1].fill((&vt::TerminalCell::default()).into());
+                history.row_wrapped[size.1 - 1] = false;
+            }
+            size.1 - 1
+        } else {
+            size.1
+        } as u64;
         let top = history.visible_row_start;
+        if let Focus::Block(index) = self.focus {
+            snap.focused_block = layout.headers.get(index).and_then(|row| row.checked_sub(top))
+                .filter(|row| *row < visible).map(|row| row as u16);
+        }
+        let mut end = top + visible;
         if let Some((row, _)) = &layout.live {
             view.cursor_visible = false;
+            if *row < top {
+                snap.block_continuation = Some(size.1 as u16);
+            }
+            end = row.saturating_sub(1);
             if let Some(y) = row.checked_sub(top).filter(|y| *y < size.1 as u64) {
                 snap.marks
                     .push((y as u16, CommandMark { exit: None, ms: 0 }));
             }
         }
         for (&row, entry) in layout.headers.iter().zip(&self.entries).rev() {
-            let Some(y) = row.checked_sub(top) else { break };
-            if y < size.1 as u64 {
+            let Some(y) = row.checked_sub(top) else {
+                if end > top {
+                    snap.block_continuation = Some((end - top).min(visible) as u16);
+                }
+                break;
+            };
+            end = row.saturating_sub(1);
+            if y < visible {
                 snap.marks.push((y as u16, entry.mark));
                 snap.commands
                     .push((y as u16, entry.command.clone(), entry.plain.clone()));

@@ -239,6 +239,10 @@ pub fn dispatch_key(
         session.send_key(ki);
         return KeyOutcome::ConsumedResetBlink;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if mode == DispatchMode::Standard && primary_mod(m, platform) && crate::menu::block_key(session, ev, tx) {
+        return KeyOutcome::Consumed;
+    }
     // ⌘C, and Ctrl+Shift+C everywhere (Desktop `terminal.tsx:477`), copy the selection; ⌘C with
     // none leaves the key to the app, while Ctrl+Shift+C with none is consumed without sending
     // SIGINT (matching Desktop's `return true`).
@@ -317,7 +321,7 @@ pub fn dispatch_key(
         DispatchMode::LeaderActive => mac && session.snapshot().kitty_keyboard_flags == 0,
         DispatchMode::ForceTerminal => false,
     };
-    if prompt_jump_allowed && primary && !m.alt && !m.shift && matches!(ev.key, Key::Up | Key::Down) && !session.snapshot().alt_screen {
+    if prompt_jump_allowed && primary && !m.alt && !m.shift && matches!(ev.key, Key::Up | Key::Down) && !alt_screen && !session.peek().mouse_tracking {
         session.scroll(ScrollOp::Prompt(if ev.key == Key::Up { -1 } else { 1 }));
         return KeyOutcome::Consumed;
     }
@@ -368,7 +372,8 @@ pub fn dispatch_key(
         DispatchMode::LeaderActive => mac && logo_held_on(m, platform) && session.snapshot().kitty_keyboard_flags == 0,
         DispatchMode::ForceTerminal => false,
     };
-    if bubble_to_app {
+    let editor_edge = mac && primary && !m.alt && matches!(ev.key, Key::Left | Key::Right) && in_editor(session);
+    if bubble_to_app && !editor_edge {
         return KeyOutcome::Ignored;
     }
 
@@ -390,8 +395,8 @@ pub fn dispatch_key(
         let op = match ev.key {
             Key::PageUp => Some(ScrollOp::Delta(-page)),
             Key::PageDown => Some(ScrollOp::Delta(page)),
-            Key::Home => Some(ScrollOp::Top),
-            Key::End => Some(ScrollOp::Bottom),
+            Key::Home if !in_editor(session) => Some(ScrollOp::Top),
+            Key::End if !in_editor(session) => Some(ScrollOp::Bottom),
             _ => None,
         };
         if let Some(op) = op {

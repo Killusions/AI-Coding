@@ -7,17 +7,45 @@ use rune::{PointerPress, Tx};
 use terminal::SelectionOp;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn block_key(session: &crate::TabSession, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    use rune::Key;
+    use terminal::ScrollOp;
+    let m = ev.mods;
+    if m.shift && !m.alt && matches!(ev.key, Key::Up | Key::Down) && session.peek().input_row.is_some() {
+        session.scroll(if ev.key == Key::Up { ScrollOp::Prompt(isize::MIN) } else { ScrollOp::Bottom });
+        return true;
+    }
+    if !(m.alt || m.shift) || !ev.is_command('c') {
+        return false;
+    }
+    let snap = session.peek();
+    let Some(line) = snap.focused_block else { return false };
+    let Some((_, command, output)) = snap.commands.iter().find(|(row, _, _)| *row == line) else { return false };
+    let part = if !m.alt { "both" } else if m.shift { "output" } else { "command" };
+    copy_block(part, command, output, tx);
+    true
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_block(part: &str, command: &str, output: &str, tx: &mut Tx) {
+    match part {
+        "command" => tx.copy(command.to_owned()),
+        "output" if !output.is_empty() => tx.copy(output.to_owned()),
+        "both" if output.is_empty() => tx.copy(command.to_owned()),
+        "both" => tx.copy(format!("{command}\n{output}")),
+        _ => {}
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn block(host: &mut dyn TerminalSurfaceHost, press: PointerPress, command: std::sync::Arc<str>, output: std::sync::Arc<str>, tx: &mut Tx) {
     let spec = ContextMenuSpec { label: "Command", entries: vec![
         ContextMenuEntry::Item { id: "command", label: "Copy command", enabled: true },
         ContextMenuEntry::Item { id: "output", label: "Copy output", enabled: !output.is_empty() },
         ContextMenuEntry::Item { id: "both", label: "Copy command and output", enabled: true },
     ] };
-    host.open_context_menu(spec, press, tx, Box::new(move |_, pick, tx| match pick {
-        Some("command") => tx.copy(command.to_string()),
-        Some("output") => tx.copy(output.to_string()),
-        Some("both") => tx.copy(format!("{command}\n{output}")),
-        _ => {}
+    host.open_context_menu(spec, press, tx, Box::new(move |_, pick, tx| {
+        if let Some(part) = pick { copy_block(part, &command, &output, tx); }
     }));
 }
 

@@ -466,12 +466,19 @@ fn handle_wheel(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, ev: W
         return false;
     };
     let snap = t.session.peek();
-    let step = if ev.precise { input.cell_h } else { input.cell_h * 0.5 }.max(4.0);
+    let step = if ev.precise || snap.mouse_tracking { input.cell_h } else { input.cell_h * 0.5 }.max(4.0);
+    let accum = t.scroll_px_accum.get() + ev.dy;
+    let lines = (accum / step).trunc() as isize;
+    t.scroll_px_accum.set(accum - (lines as f32) * step);
+    if lines == 0 {
+        tx.live_only();
+        return true;
+    }
     if snap.mouse_tracking && !ev.mods.shift {
-        if ev.dy.abs() >= 0.5 {
-            let btn = if ev.dy > 0.0 { MouseBtn::WheelUp } else { MouseBtn::WheelDown };
-            let (lx, ly, col, row) = input.cell_with_offset(ev.x, ev.y, t.retained.row_offset.get());
-            let (x_px, y_px) = input.mouse_px(lx, ly, col, row);
+        let btn = if lines > 0 { MouseBtn::WheelUp } else { MouseBtn::WheelDown };
+        let (lx, ly, col, row) = input.cell_with_offset(ev.x, ev.y, t.retained.row_offset.get());
+        let (x_px, y_px) = input.mouse_px(lx, ly, col, row);
+        for _ in 0..lines.unsigned_abs().min(50) {
             t.session.send_mouse(MouseInput {
                 kind: MouseKind::Press,
                 button: btn,
@@ -486,14 +493,6 @@ fn handle_wheel(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, ev: W
         tx.live_only();
         return true;
     }
-    let accum = t.scroll_px_accum.get() + ev.dy;
-    let lines = (accum / step).trunc() as isize;
-    if lines == 0 {
-        t.scroll_px_accum.set(accum);
-        tx.live_only();
-        return true;
-    }
-    t.scroll_px_accum.set(accum - (lines as f32) * step);
     // The alternate screen has no scrollback: a pager or editor that didn't ask for the
     // mouse scrolls by arrow keys (xterm's alternate scroll, `?1007`), as every terminal does.
     #[cfg(not(target_arch = "wasm32"))]

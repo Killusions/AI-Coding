@@ -176,15 +176,19 @@ fn block_overlays(mut layer: El, p: &Pal, snap: &TerminalSnapshot, cfg: &ScreenI
         let top = y - 5.0;
         next = top;
         layer = layer.child(el().key("terminal-command-editor").absolute(-8.0, top).w(cfg.clip_w + 13.0).h(bottom + 5.0 - top)
-            .fill(p.text.alpha(0.035)).radius(8.0).border(1.0, if focused { p.v2.border_focus } else { p.q.border_strong }).inert());
+            .fill(p.text.alpha(0.035)).radius(8.0).border(1.0, if focused && snap.focused_block.is_none() { p.v2.border_focus } else { p.q.border_strong }).inert());
         if let Some(ghost) = &snap.ghost {
             let x = f32::from(snap.cursor.col) * cfg.cell_w;
             let y = f32::from(snap.cursor.row.saturating_sub(offset)) * cfg.cell_h;
             layer = layer.child(text(ghost.clone()).absolute(x, y).w((cfg.clip_w-x).max(0.0)).font(cfg.style).color(p.muted).truncate().inert());
         }
     }
+    let mut continuation = snap.block_continuation;
     for &(line, mark) in snap.marks.iter().rev() {
-        let Some(index) = line.checked_sub(offset) else { continue };
+        let Some(index) = line.checked_sub(offset) else {
+            continuation = Some(snap.rows);
+            break;
+        };
         let y = f32::from(index) * cfg.cell_h;
         let color = match mark.exit { None => p.accent, Some(0) => p.muted, Some(_) => p.danger };
         let single_line = (mark.exit.is_none() && index + 1 == snap.rows.saturating_sub(offset)) || snap.commands.iter().any(|(row, command, output)| {
@@ -193,8 +197,9 @@ fn block_overlays(mut layer: El, p: &Pal, snap: &TerminalSnapshot, cfg: &ScreenI
         });
         let top = y - 4.0;
         let height = if single_line { cfg.cell_h + 8.0 } else { (next - top - 6.0).max(cfg.cell_h + 6.0) };
+        let border = if snap.focused_block == Some(line) { p.v2.border_focus } else { p.border };
         layer = layer.child(el().absolute(-8.0, top).w(width).h(height)
-            .radius(8.0).border(1.0, p.border).fill(p.text.alpha(0.022)).inert());
+            .radius(8.0).border(1.0, border).fill(p.text.alpha(0.022)).inert());
         next = top;
         let start = (snap.line_text(line.into()).chars().count() + 2) as f32 * cfg.cell_w;
         let mut block = row().absolute(0.0, y).size(cfg.clip_w, cfg.cell_h).gap(8.0).center_y().inert().child(el().grow(1.0));
@@ -209,6 +214,13 @@ fn block_overlays(mut layer: El, p: &Pal, snap: &TerminalSnapshot, cfg: &ScreenI
             block = block.child(text("⋯").font(cfg.style).color(p.text));
         }
         layer = layer.child(block);
+    }
+    if let Some(end) = continuation.filter(|end| *end > offset) {
+        let bottom = (f32::from(end - offset) * cfg.cell_h + 4.0).min(next - 6.0);
+        if bottom > 0.0 {
+            layer = layer.child(el().absolute(-8.0, -12.0).w(width).h(bottom + 12.0)
+                .radius(8.0).border(1.0, p.border).fill(p.text.alpha(0.022)).inert());
+        }
     }
     if let Some((items, selected)) = &snap.suggestions
         && let Some((top, rows)) = suggestion_rows(snap, offset, cfg.cell_h) {
@@ -438,6 +450,10 @@ fn prepare_viewport(
         })
         .flatten()
         .and_then(|(left, last)| {
+            #[cfg(not(target_arch = "wasm32"))]
+            if snap.input_row.is_some_and(|row| last >= row) {
+                return None;
+            }
             let vis_last = last.checked_sub(row_offset)?;
             let below = f32::from(vis_last.saturating_add(1)) * layout.cell_h + 6.0;
             let y = if below + 28.0 > avail_h {

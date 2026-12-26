@@ -120,6 +120,26 @@ impl Editor {
         }
     }
 
+    pub(super) fn preview(&self, text: &str, line: &str, view: &mut vt::TerminalSnapshot, snap: &mut TerminalSnapshot) {
+        if self.selection(text).is_some() || snap.focused_block.is_some() || text == line {
+            return;
+        }
+        let common = text.chars().zip(line.chars()).take_while(|(a, b)| a == b).count();
+        let Some(&(row, col)) = self.positions.get(common) else { return };
+        let Some(&(last, end)) = self.positions.last() else { return };
+        // Preview only in the projected frame. Escape restores the shell's unchanged buffer.
+        for y in row..=last {
+            let start = if y == row { col } else { 0 };
+            let stop = if y == last { end } else { view.cols };
+            if let Some(cells) = view.cells[y].get_mut(start..stop) {
+                cells.fill((&vt::TerminalCell::default()).into());
+            }
+        }
+        view.cursor_row = row;
+        view.cursor_col = col;
+        snap.ghost = Some(line[byte(line, common)..].replace(['\n', '\r'], " "));
+    }
+
     pub(super) fn select(&mut self, text: &str, cursor: usize, op: SelectionOp) -> Option<Vec<u8>> {
         let count = text.chars().count();
         let (anchor, focus) = self.selection.unwrap_or((cursor, cursor));
@@ -192,14 +212,24 @@ impl Editor {
             self.clear();
             return Some(replace(&text[byte(text, cursor)..], 0));
         }
-        if key.shift && matches!(key.key, Key::ArrowLeft | Key::ArrowRight) {
+        if !key.alt && !key.ctrl && matches!(key.key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End) {
             let (anchor, focus) = self.selection.unwrap_or((cursor, cursor));
-            let at = if key.key == Key::ArrowLeft {
-                focus.saturating_sub(1)
-            } else {
-                (focus + 1).min(text.chars().count())
+            let at = match key.key {
+                Key::ArrowLeft if key.cmd => 0,
+                Key::ArrowRight if key.cmd => text.chars().count(),
+                Key::Home => text[..byte(text, focus)].rsplit(['\n', '\r']).next()
+                    .map_or(0, |line| focus.saturating_sub(line.chars().count())),
+                Key::End => focus + text[byte(text, focus)..].chars().take_while(|c| !matches!(c, '\n' | '\r')).count(),
+                Key::ArrowLeft if key.shift => focus.saturating_sub(1),
+                Key::ArrowRight if key.shift => (focus + 1).min(text.chars().count()),
+                Key::ArrowLeft if anchor != focus => anchor.min(focus),
+                Key::ArrowRight if anchor != focus => anchor.max(focus),
+                _ => {
+                    self.selection = None;
+                    return None;
+                }
             };
-            self.selection = Some((anchor, at));
+            self.selection = key.shift.then_some((anchor, at));
             return Some(replace(text, at));
         }
         let (a, b) = self.selection.take()?;

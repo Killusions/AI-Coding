@@ -219,6 +219,11 @@ pub struct TerminalSnapshot {
     pub find: Option<FindView>,
     /// Finished commands on the rows in view (OSC 133): each its prompt's row and how it ended.
     pub marks: Vec<(u16, crate::CommandMark)>,
+    /// Exclusive end of the block whose header scrolled above the viewport.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub block_continuation: Option<u16>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub focused_block: Option<u16>,
     #[cfg(not(target_arch = "wasm32"))]
     pub suggestions: Option<(Vec<String>, usize)>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -330,6 +335,10 @@ impl TerminalSnapshot {
             bell_count: 0,
             find: None,
             marks: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            block_continuation: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            focused_block: None,
             #[cfg(not(target_arch = "wasm32"))]
             suggestions: None,
             #[cfg(not(target_arch = "wasm32"))]

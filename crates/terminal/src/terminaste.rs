@@ -11,6 +11,8 @@ use terminaste_core::{self as vt, TerminalModel, TerminalPoint as Point};
 mod blocks;
 #[path = "shell_bridge.rs"]
 mod bridge;
+#[path = "mouse_mode.rs"]
+mod mouse_mode;
 
 pub struct VtCore {
     model: TerminalModel,
@@ -23,6 +25,7 @@ pub struct VtCore {
     bells: u64,
     search: Option<(String, usize)>,
     last_mouse: Option<(usize, usize)>,
+    mouse: mouse_mode::Tracking,
     shell: bridge::Shell,
 }
 
@@ -54,6 +57,7 @@ impl VtCore {
             bells: 0,
             search: None,
             last_mouse: None,
+            mouse: mouse_mode::Tracking::default(),
             shell: bridge::Shell::default(),
         })
     }
@@ -63,6 +67,7 @@ impl VtCore {
         self.theme = theme;
     }
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.mouse.feed(bytes);
         let before = self.model.visible_row_start();
         self.written = self.written.wrapping_add(bytes.len() as u64);
         for chunk in bytes.split_inclusive(|&byte| byte == b'\\') {
@@ -85,13 +90,13 @@ impl VtCore {
                         self.events.push(VtEvent::Bell);
                     }
                     vt::TerminalEvent::Integration(frame) => {
-                        self.shell.receive(frame, &mut self.model, &mut self.events);
+                        self.shell.receive(frame, &mut self.model, &mut self.events, self.size.0.into());
                     }
                     _ => {}
                 }
             }
         }
-        if self.offset != 0 {
+        if self.offset != 0 && !self.uses_blocks() {
             self.offset = (self.offset
                 + self.model.visible_row_start().saturating_sub(before) as usize)
                 .min(self.model.scrollback_len());
@@ -101,7 +106,9 @@ impl VtCore {
         self.cell = (cw.max(1), ch.max(1));
         self.size = (cols.max(1), rows.max(1));
         self.model.resize(self.size.0.into(), self.size.1.into());
-        self.offset = self.offset.min(self.model.scrollback_len());
+        if !self.uses_blocks() {
+            self.offset = self.offset.min(self.model.scrollback_len());
+        }
     }
     pub fn take_pty_writes(&mut self) -> Vec<u8> {
         self.model.take_responses()
@@ -172,8 +179,25 @@ impl VtCore {
         }
         &mut self.model
     }
+    fn scrollback(&self) -> usize {
+        if self.uses_blocks() {
+            self.shell.history.scrollback()
+        } else {
+            self.model.scrollback_len()
+        }
+    }
     pub fn scroll(&mut self, op: ScrollOp) {
-        let max = self.display().scrollback_len();
+        let max = self.scrollback();
+        if self.uses_blocks() {
+            match op {
+                ScrollOp::Prompt(n) => {
+                    self.offset = self.shell.history.navigate(n);
+                    return;
+                }
+                ScrollOp::Bottom => self.shell.history.focus_input(),
+                _ => {}
+            }
+        }
         self.offset = match op {
             ScrollOp::Top => max,
             ScrollOp::Bottom => 0,
@@ -197,7 +221,7 @@ impl VtCore {
         let (col, row) = match p {
             GridPoint::Viewport { col, row } => (col, self.top() + u64::from(row)),
             GridPoint::Screen { col, row } => {
-                (col, self.display().discarded_rows() + u64::from(row))
+                (col, self.display().visible_row_start() - self.scrollback() as u64 + u64::from(row))
             }
             GridPoint::Active { col, row } => {
                 (col, self.display().visible_row_start() + u64::from(row))
@@ -226,7 +250,7 @@ impl VtCore {
             SelectionOp::Clear => return self.display_mut().clear_selection(),
             SelectionOp::All => (
                 Point {
-                    row: self.display().discarded_rows(),
+                    row: self.display().visible_row_start().saturating_sub(self.scrollback() as u64),
                     col: 0,
                 },
                 Point {
@@ -351,9 +375,12 @@ impl VtCore {
             .display()
             .visible_row_start()
             .saturating_sub(hits[index].start.row) as usize)
-            .min(self.display().scrollback_len());
+            .min(self.scrollback());
     }
     pub fn encode_paste(&mut self, text: &str) -> Vec<u8> {
+        if self.in_editor() {
+            self.scroll(ScrollOp::Bottom);
+        }
         if self.in_editor()
             && let Some(bytes) = self.shell.paste(text)
         {
@@ -373,6 +400,7 @@ impl VtCore {
             return vec![];
         }
         if self.in_editor() {
+            self.shell.history.focus_input();
             self.display_mut().clear_selection();
             // Let the live shell insert the break even if the last input report is still in flight.
             if k.shift && k.key == Key::Enter && self.model.modes().bracketed_paste {
@@ -451,7 +479,7 @@ impl VtCore {
             (m.y_px as u32 / self.cell.1) as usize,
         );
         let motion = matches!(m.kind, MouseKind::Move);
-        if motion && self.last_mouse == Some(pos) {
+        if motion && (!self.mouse.motion(m.button) || self.last_mouse == Some(pos)) {
             return vec![];
         }
         self.last_mouse = Some(pos);
@@ -470,7 +498,15 @@ impl VtCore {
             + 8 * u8::from(m.alt)
             + 16 * u8::from(m.ctrl)
             + 32 * u8::from(motion);
-        vt::encode_mouse_sgr(code, pos.0, pos.1, !matches!(m.kind, MouseKind::Release))
+        let release = matches!(m.kind, MouseKind::Release);
+        if self.model.modes().sgr_mouse {
+            return vt::encode_mouse_sgr(code, pos.0, pos.1, !release);
+        }
+        if pos.0 > 222 || pos.1 > 222 {
+            return Vec::new();
+        }
+        let code = if release { (code & !3) | 3 } else { code };
+        vec![27, b'[', b'M', code + 32, pos.0 as u8 + 33, pos.1 as u8 + 33]
     }
     pub fn serialize_vt_capped(&self, max: usize) -> Vec<u8> {
         let start = self
@@ -557,7 +593,7 @@ impl VtCore {
         }
         out.bracketed_paste = view.modes.bracketed_paste;
         out.mouse_tracking = view.modes.mouse_reporting;
-        out.mouse_motion = out.mouse_tracking;
+        out.mouse_motion = out.mouse_tracking && self.mouse.motion(MouseBtn::None);
         out.focus_reporting = view.modes.focus_reporting;
         out.cursor.col = view.cursor_col.min(view.cols - 1) as u16;
         out.cursor.row = view.cursor_row.min(view.rows - 1) as u16;
@@ -568,10 +604,11 @@ impl VtCore {
             vt::CursorStyle::Bar => CursorShape::Bar,
             vt::CursorStyle::Underline => CursorShape::Underline,
         };
-        let history = self.display().scrollback_len() as u64;
+        let history = self.scrollback() as u64;
+        let len = u64::from(out.input_row.unwrap_or(out.rows));
         out.scrollbar = ScrollbarSnapshot {
-            total: history + view.rows as u64,
-            len: view.rows as u64,
+            total: history + len,
+            len,
             offset: history.saturating_sub(self.offset as u64),
             at_bottom: self.offset == 0,
         };

@@ -39,6 +39,10 @@ pub fn terminaste(program: &str) -> Option<ShellArgs> {
             let login = if name == ".zshrc" {
                 "if [[ ! -o login ]]; then source \"$TERMINASTE_INTEGRATION_DIR/.zprofile\"; fi\n"
             } else { "" };
+            let hooks = hooks.replace("__terminaste_emit input-buffer \"", concat!(
+                include_str!("integration/history.zsh"),
+                "\n    __terminaste_emit input-buffer \"\\\"suggestion\\\":\\\"$REPLY\\\","
+            ));
             let guarded = format!("{login}{profile}\n__ai_aliases=$options[aliases]\nunsetopt aliases\n{hooks}\n[[ $__ai_aliases == on ]] && setopt aliases\nunset __ai_aliases\n");
             std::fs::write(file, guarded).ok()?;
         }
