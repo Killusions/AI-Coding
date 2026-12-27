@@ -34,6 +34,21 @@ pub use keys::key;
 pub(crate) use keys::key_impl;
 pub(crate) use state::{open_review, open_review_impl, prepare_route, prepare_route_impl, stored_review_mode};
 pub use ui_view::view;
+
+pub(in crate::plugin_host) fn open_file_button(app: &crate::App, path: &str, p: &crate::palette::Pal) -> Option<rune::El> {
+    if path.is_empty() || crate::files::data::is_outside(path) || path.split(['/', '\\']).any(|part| part == "..") {
+        return None;
+    }
+    let apps = crate::open_in::apps_for_plugin(app);
+    let &(target, name) = ["zed", "vscode", "finder"].into_iter()
+        .find_map(|id| apps.iter().find(|(key, _)| *key == id))?;
+    let label = format!("{} in {name}", if target == "finder" { "Show" } else { "Open" });
+    let path = path.to_owned();
+    Some(rune::el().key("review-open").size(18.0, 18.0).center().radius(4.0).hover(p.hover)
+        .role("button").label(label.clone()).help(label)
+        .child(rune::text("↗").font(rune::TextStyle::new(15.0, 500.0)).color(p.muted))
+        .on_press(move |app: &mut crate::App, _: &mut rune::Tx| app.open_in_app(target, &path, false)))
+}
 pub(crate) use ui_view::view_impl;
 pub use versions::{meta_version, narrow_version, totals_version, tree_version, version, view_version};
 pub(crate) use versions::{

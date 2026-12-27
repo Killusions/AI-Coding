@@ -603,11 +603,16 @@ pub(super) fn build(
     let ink = p.text;
     let selection_sid = sid.clone();
     let selection = p.accent.alpha(if p.dark { 0.42 } else { 0.28 });
+    let header_palette = p.clone();
     let view = rune_kit::diff::DiffView::new(
         |app: &App| &app.kernel.slots.get(&BUFFER).state,
         |app: &mut App| &mut app.kernel.slots.get_mut(&BUFFER).state,
     )
     .key(VIEW)
+    .header_actions(move |app, index| {
+        let file = &app.kernel.slots.get(&BUFFER).state.files()[index];
+        diff::open_file_button(app, file.path(), &header_palette).unwrap_or_else(rune::el)
+    })
     .on_visible_file(|app, _| app.plugins.asked.set(true))
     .focusable(true)
     .look(diff_look(&p, &k))

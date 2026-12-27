@@ -427,40 +427,15 @@ exports.create = function (env, panel) {
         }
         return ui.button({ key: "review-base", size: "small", variant: "ghost-muted", text: `${env.branch?.current || "HEAD"} → ${target} ⌄`, onPress: () => chooseBase(s) });
     }
-    function openButton(path) {
-        if (!path || !env.Server.IsLocal() || /^(?:[\\/]|[a-z]:)/i.test(path) || path.split(/[\\/]/).includes("..")) {
-            return null;
-        }
-        const apps = env.Workspace.OpenInApps();
-        const app = apps.find(a => a.id === "zed") || apps.find(a => a.id === "vscode") || apps.find(a => a.id === "finder");
-        if (!app) { return null; }
-        const label = `${app.id === "finder" ? "Show" : "Open"} in ${app.name}`;
-        return ui.iconButton({ key: "review-open", size: "small", variant: "ghost-muted", icon: "arrow-up-right",
-            label, help: label, onPress: () => env.Workspace.OpenIn(app.id, path) });
-    }
-    function actions(sid, visible) {
-        const state = env.edit;
-        const s = env.Sessions.Get(sid);
-        if (!s || !env.Server.IsLocal()) {
-            return null;
-        }
-        const buttons = [];
-        const quiet = { size: "small", variant: "ghost-muted" };
-        if (state.sid === sid && state.phase === "editing") {
-            buttons.push(ui.button({ ...quiet, key: "review-find", text: "Find & replace", onPress: () => env.search.open("find") }));
-            buttons.push(ui.button({ ...quiet, key: "review-jump", text: "Go to line", onPress: () => env.search.open("line") }));
-            const open = openButton(visible || state.path);
-            if (open) { buttons.push(open); }
-        }
-        return buttons.length ? ui.row({ gap: 4, px: 8, py: 4, align: "center" }, buttons) : null;
-    }
-    function tools(sid, path) {
+    function tools(sid, editing) {
         const s = env.Sessions.Get(sid);
         if (!s) { return []; }
         const quiet = { size: "small", variant: "ghost-muted" };
         const buttons = [];
-        const open = openButton(path);
-        if (open) { buttons.push(open); }
+        if (editing) {
+            buttons.push(ui.iconButton({ ...quiet, key: "review-find", icon: "magnifying-glass",
+                label: "Find & replace", help: "Find & replace", onPress: () => env.search.open("find") }));
+        }
         buttons.push(ui.iconButton({ ...quiet, key: "review-wrap", icon: "text-wrap", label: "Wrap lines", help: "Wrap lines", variant: env.style.Get().wrap === false ? "ghost-muted" : "neutral", onPress() {
             const style = env.style.Get();
             env.style.Set({ ...style, wrap: style.wrap === false });
@@ -499,5 +474,5 @@ exports.create = function (env, panel) {
         return env.edit === state && state.phase === "editing" && !writing.size && !drafts.size
             && env.editor.Text() === state.original && env.Server.IsLocal() && env.Server.CanWrite();
     }
-    return { route, changed, choose, actions, baseButton, editCurrent, tools, canReplace };
+    return { route, changed, choose, baseButton, editCurrent, tools, canReplace };
 };

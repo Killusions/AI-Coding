@@ -54,6 +54,8 @@ pub fn default_file_header(p: &Pal, path: &str, status: FileStatus, adds: usize,
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border).border_layout().child(title).child(counts)
 }
 
+type HeaderAction<S> = Rc<dyn Fn(&S, &str) -> Option<El>>;
+
 pub struct DiffViewer<S> {
     pub(super) key: String,
     pub(super) get: Get<S>,
@@ -63,12 +65,13 @@ pub struct DiffViewer<S> {
     overview: bool,
     on_fetch_text: Option<FetchText<S>>,
     file_counts: Option<FileCounts<S>>,
+    header_action: Option<HeaderAction<S>>,
     notes: Option<Rc<dyn LineNotes<S>>>,
 }
 
 impl<S: 'static> DiffViewer<S> {
     pub fn new(key: impl Into<String>, get: impl Fn(&S) -> &DiffDocState + 'static, get_mut: impl Fn(&mut S) -> &mut DiffDocState + 'static) -> Self {
-        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, notes: None }
+        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, header_action: None, notes: None }
     }
 
     pub fn notes(mut self, notes: Rc<dyn LineNotes<S>>) -> Self { self.notes = Some(notes); self }
@@ -78,6 +81,7 @@ impl<S: 'static> DiffViewer<S> {
     pub fn overview(mut self, enabled: bool) -> Self { self.overview = enabled; self }
     pub fn on_fetch_text(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self { self.on_fetch_text = Some(Rc::new(f)); self }
     pub fn file_counts(mut self, f: impl Fn(&S, usize, &FileDiff) -> (usize, usize) + 'static) -> Self { self.file_counts = Some(Rc::new(f)); self }
+    pub fn header_action(mut self, f: impl Fn(&S, &str) -> Option<El> + 'static) -> Self { self.header_action = Some(Rc::new(f)); self }
 
     #[inline]
     pub fn build(self, s: &S, p: &Pal) -> El {
@@ -94,7 +98,7 @@ impl<S: 'static> DiffViewer<S> {
         let opts = DiffBuildOpts { sticky_headers: self.sticky_headers, whole: self.whole, overview: self.overview };
         let hooks = DiffBuildHooks {
             s, get: &self.get, get_mut: &self.get_mut, on_fetch_text: &self.on_fetch_text,
-            file_counts: &self.file_counts, notes: &self.notes,
+            file_counts: &self.file_counts, header_action: &self.header_action, notes: &self.notes,
         };
         build_diff_inner(st, p, self.key, opts, &hooks)
     }
@@ -125,6 +129,7 @@ const _: Option<&dyn DiffBuildOps> = None;
 struct DiffBuildHooks<'a, S: 'static> {
     s: &'a S, get: &'a Get<S>, get_mut: &'a GetMut<S>,
     on_fetch_text: &'a Option<FetchText<S>>, file_counts: &'a Option<FileCounts<S>>,
+    header_action: &'a Option<HeaderAction<S>>,
     notes: &'a Option<Rc<dyn LineNotes<S>>>,
 }
 
@@ -138,7 +143,7 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
             .fold_row(FoldRow::LineInfo).labels(diff_label).sticky_headers(cfg.sticky_cap)
             .whole(cfg.whole).header_height(cfg.header_h).scroll_bar_styled(cfg.bar)
             .marks(move |s: &S, f, at| (mg)(s).find_marks(f, at));
-        if !cfg.hide_hdr { dv = bind_file_header(dv, *p, self.get.clone(), self.get_mut.clone(), self.file_counts.clone()); }
+        if !cfg.hide_hdr { dv = bind_file_header(dv, *p, self.get.clone(), self.get_mut.clone(), self.file_counts.clone(), self.header_action.clone()); }
         if let Some(cb) = self.on_fetch_text.clone() { dv = dv.on_fetch_text(move |s: &mut S, f, _| cb(s, f)); }
         if let Some(vp) = cfg.viewport {
             let gm_vis = self.get_mut.clone();
@@ -238,14 +243,15 @@ fn build_file_header_el(
     wire(header.role("button").label(lbl).expanded(!collapsed))
 }
 
-fn bind_file_header<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, get_mut: GetMut<S>, file_counts: Option<FileCounts<S>>) -> DiffView<S> {
+fn bind_file_header<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, get_mut: GetMut<S>, file_counts: Option<FileCounts<S>>, action: Option<HeaderAction<S>>) -> DiffView<S> {
     dv.file_header(move |s: &S, f, collapsed| {
         build_file_header_el(
             &pal, (get)(s), f, collapsed,
             &|file| file_counts.as_ref().map_or_else(|| (file.additions(), file.deletions()), |counts| counts(s, f, file)),
             &|header| {
                 let (pm, pg) = (get_mut.clone(), get.clone());
-                header.on_press(move |s: &mut S, tx: &mut Tx| toggle_file_collapsed((pm)(s), f, tx))
+                let button = action.as_ref().and_then(|build| build(s, state_ops::files(&(get)(s).state).get(f)?.path()));
+                header.children(button).on_press(move |s: &mut S, tx: &mut Tx| toggle_file_collapsed((pm)(s), f, tx))
                     .drag_out(move |s: &S| state_ops::files(&(pg)(s).state).get(f).and_then(patch_drag))
             },
         )

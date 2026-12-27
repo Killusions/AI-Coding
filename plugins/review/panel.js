@@ -463,16 +463,14 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
     return ui.col({ w: "full", h: "full" }, [header, filter, list]);
 }
 
-// The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
-// then Open in, the line folding and the layout, 12 apart.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, mainWidth, openPath) {
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, mainWidth, editing) {
     const index = active != null ? order.indexOf(active) : -1;
     const expandMode = env.expand.Get().expandMode;
     const diffStyle = env.style.Get().diffStyle;
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
     const base = env.controller.baseButton(sid);
-    const minSingleRowW = (opened ? 20 : 178) + 252 + (base ? 164 : 0);
+    const minSingleRowW = (opened ? 20 : 150) + (editing ? 228 : 198) + (base ? 120 : 0);
     const stacked = mainWidth > 0 && mainWidth < minSingleRowW;
     let shutMeta = "";
     if (!opened) {
@@ -481,7 +479,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
     }
     return view.Memo(
         "review-toolbar-slot",
-        `${sid}:${active || ""}:${openPath || ""}:${order.length}:${index}:${treeVer}:${String(opened)}:${side}:${String(stacked)}:${expandMode}:${diffStyle}:${shutMeta}:${look}:${env.branch?.current}:${doc.Source()}:${String(!!base)}:${env.style.Get().wrap}`,
+        `${sid}:${active || ""}:${editing}:${order.length}:${index}:${treeVer}:${String(opened)}:${side}:${String(stacked)}:${expandMode}:${diffStyle}:${shutMeta}:${look}:${env.branch?.current}:${doc.Source()}:${String(!!base)}:${env.style.Get().wrap}`,
         () => {
             const start = [];
             let metaRow = null;
@@ -517,7 +515,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
             if (opened && base) {
                 start.push(base);
             }
-            const segments = env.controller.tools(sid, openPath);
+            const segments = env.controller.tools(sid, editing);
             segments.push(
                 ui.segmented({
                     key: "review-expand-seg",
@@ -664,12 +662,8 @@ panel.wide = function (env, view, props) {
     if (hasRows || commit || env.edit.source !== doc.Source()) {
         env.controller.editCurrent(sid, path, commit ? "commit" : doc.Source(), cur.kinds[path]);
     }
-    const actions = env.controller.actions(sid, visible);
-    main.push(toolbar(env, view, sid, doc, order, visible, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth, actions ? undefined : path));
-    if (actions) {
-        main.push(actions);
-    }
     const editing = env.edit.sid === sid && env.edit.phase === "editing";
+    main.push(toolbar(env, view, sid, doc, order, visible, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth, editing));
     if (editing) {
         main.push(...env.search.render());
     }
@@ -706,7 +700,7 @@ function currentEditor(env) {
     return ui.field({ editor: env.editor, key: "current-file", codePath: env.edit.path, label: `Edit ${env.edit.path}`, multiline: true, mono: true,
         diffEditId: env.edit.bufferId, diffOriginal: env.edit.old, diffWrap: env.style.Get().wrap !== false, diffSplit: env.style.Get().diffStyle === "split",
         diffSessionId: env.edit.sid, diffCombined: true, diffExpand: env.expand.Get().expandMode === "expand",
-        lineNumbers: true, keys: ["Mod+S", "Mod+F", "Mod+Alt+F", "Ctrl+G"], grow: 1, minW: 0, minH: 0 });
+        lineNumbers: true, keys: ["Mod+S", "Mod+F", "Mod+Alt+F"], grow: 1, minW: 0, minH: 0 });
 }
 
 // The narrow Changes view: every file in one list, its source picker at the header's start.

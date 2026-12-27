@@ -75,6 +75,7 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
             }
         }));
     }
+    let review = plugin == "review";
     let (owner_r, owner_w) = (plugin.clone(), plugin);
     let viewer = DiffViewer::new(
         format!("custom-diff-{id}"),
@@ -90,6 +91,10 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
             }
         },
     )
+    .header_action({
+        let pal = *pal;
+        move |app, path| review.then(|| super::super::diff::open_file_button(app, path, &pal)).flatten()
+    })
     .build(app, pal);
     Ok(col().w_full().grow(1.0).min_h(0.0).child(viewer))
 }

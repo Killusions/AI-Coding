@@ -4,7 +4,6 @@ const matches = require("./matches");
 exports.create = (ctx, env) => {
     const query = ctx.CreateEditor("");
     const replacement = ctx.CreateEditor("");
-    const line = ctx.CreateEditor("");
     const editor = env.editor;
     const refresh = () => env.panel?.Refresh();
     let mode = "closed";
@@ -22,25 +21,11 @@ exports.create = (ctx, env) => {
         mode = next;
         status = "";
         refresh();
-        const field = next === "line" ? line : next === "closed" ? editor : query;
+        const field = next === "closed" ? editor : query;
         if (focus) { field.Focus(); }
         if (field !== editor) {
             field.SetSelectionUtf16(0, field.Text().length);
         }
-    }
-    async function jump() {
-        const edit = env.edit, doc = env.docs[edit.sid];
-        const path = doc.VisiblePath() || edit.path;
-        const n = Number(line.Text());
-        const content = path === edit.path ? editor.Text() : (await env.Workspace.ReadFileAsync(path)).text;
-        if (env.edit !== edit || mode !== "line") { return; }
-        if (!Number.isInteger(n) || n < 1 || !content || n > content.split("\n").length) {
-            status = "Line out of range";
-            refresh();
-            return;
-        }
-        open("closed", false);
-        doc.RevealMatch(JSON.stringify({ path, line: n, removed: false, start: 0, end: 0, content }));
     }
     async function search(action) {
         const edit = env.edit, old = state;
@@ -105,8 +90,7 @@ exports.create = (ctx, env) => {
     query.Changed.Connect(() => search("first"));
     query.Submitted.Connect(() => search("next"));
     replacement.Submitted.Connect(() => search("replace"));
-    line.Submitted.Connect(jump);
-    for (const field of [query, replacement, line]) {
+    for (const field of [query, replacement]) {
         field.KeyPressed.Connect((key) => {
             if (key.toLowerCase() === "escape") {
                 open("closed");
@@ -117,8 +101,8 @@ exports.create = (ctx, env) => {
     }
     editor.KeyPressed.Connect((key) => {
         const command = key.toLowerCase();
-        if (["mod+f", "mod+alt+f", "ctrl+g"].includes(command)) {
-            open(command === "ctrl+g" ? "line" : "find");
+        if (["mod+f", "mod+alt+f"].includes(command)) {
+            open("find");
         }
     });
     const button = (key, text, onPress, active = false) => ui.button({ key: `search-${key}`, text, size: "small", disabled: state.phase === "writing", variant: active ? "neutral" : "ghost-muted", onPress });
@@ -129,9 +113,6 @@ exports.create = (ctx, env) => {
         const row = { px: 8, gap: 4, align: "center", wrap: true };
         if (mode === "closed") {
             return [];
-        }
-        if (mode === "line") {
-            return [ui.row(row, [field(line, "line", "Line number"), info, button("go", "Go", jump), close])];
         }
         return [ui.row(row, [field(query, "query", entire ? "Find in entire files" : "Find in hunks"), info,
             ui.iconButton({ key: "search-entire", icon: "file-document", size: "small", label: "Search entire files",

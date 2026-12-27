@@ -128,6 +128,7 @@ pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, args: crate::files
                 s.kernel.slots.get_mut(&crate::review::REVIEW).diffs_for_mut(&get_mut, live_base)
             },
         )
+        .header_action(move |app, path| super::open_file_button(app, path, &pal))
         .file_counts(move |s: &App, _, file| {
             session_review(s, &counts_sid)
                 .and_then(|sr| sr.tree.get(file.path()))
