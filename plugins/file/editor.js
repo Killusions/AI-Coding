@@ -146,12 +146,16 @@ exports.create = (ctx, workspace, sessions, refresh) => {
         const preview = current.phase === "preview";
         const conflict = current.phase === "conflict";
         const editing = !preview;
+        const wrap = editing && doc.WrapLines();
         if (preview) { doc.inlinePreview = "1"; }
         return ui.col({ w: "full", grow: 1, minH: 0 }, [
-            ui.row({ w: "full", align: "center", px: 8, gap: 8 }, [
-                ui.text(path, { shrink: true, fadeOut: true }),
-                ui.spacer(),
-                ...(editing ? [ui.button({ key: "file-find", variant: "ghost-muted", size: "small", text: "Find", onPress: showFind })] : []),
+            ui.row({ w: "full", align: "center", px: 8, gap: 4, wrap: false }, [
+                ui.text(path, { grow: 1, minW: 0, shrink: true, noWrap: true, fadeOut: true }),
+                ...(editing ? [
+                    ui.iconButton({ key: "file-wrap", icon: "text-wrap", label: "Wrap lines", help: "Wrap lines",
+                        size: "small", variant: wrap ? "neutral" : "ghost-muted", onPress: () => doc.ToggleWrap() }),
+                    ui.button({ key: "file-find", variant: "ghost-muted", size: "small", text: "Find", onPress: showFind }),
+                ] : []),
                 ...(conflict || preview || doc.CanPreview() ? [ui.button({ key: "file-edit", variant: "ghost-muted", size: "small",
                     text: conflict ? "Discard local edit" : preview ? "Edit" : "Preview",
                     disabled: current.phase === "saving",
@@ -177,7 +181,7 @@ exports.create = (ctx, workspace, sessions, refresh) => {
             ])] : []),
             editing
                 ? ui.field({ key: "file-editor", editor, codePath: path, label: `Edit ${path}`, multiline: true,
-                    keys: ["Mod+F"], diffReveal: reveal,
+                    keys: ["Mod+F"], diffReveal: reveal, diffWrap: wrap,
                     mono: true, lineNumbers: true, readOnly: conflict || !writable(), grow: 1, minW: 0, minH: 0 })
                 : ui.codeView({ doc, grow: 1 }),
         ]);

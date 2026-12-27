@@ -109,7 +109,7 @@ rune-parts = { path = "../../crates/rune-parts", features = ["view"] }
 rune-psychoscript = { workspace = true, default-features = false, features = ["runtime", "compiler", "serde"] }
 rune-register.workspace = true
 rune = { workspace = true, features = ["split"] }
-rune-kit = { workspace = true, features = ["markdown", "mermaid", "math", "chart"] }
+rune-kit = { workspace = true, features = ["markdown", "mermaid", "math", "chart", "code-editor"] }
 rune-perf-monitor = { workspace = true, optional = true }
 rune-sha.workspace = true
 rune-theme-opencode.workspace = true

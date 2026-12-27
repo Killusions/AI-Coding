@@ -71,6 +71,7 @@ pub(super) fn build(
 ) -> El {
     let p = *pal(a.dark());
     let line_numbers = a.flag("lineNumbers");
+    let wrap = line_numbers && a.flag("diffWrap");
     let mono = a.flag("mono") || line_numbers;
     let disabled = a.flag("disabled");
     let read_only = a.flag("readOnly");
@@ -171,7 +172,9 @@ pub(super) fn build(
     if let Some(target) = described_by {
         input = input.described_by(target);
     }
-    if line_numbers {
+    if wrap {
+        input = input.wrap_anywhere();
+    } else if line_numbers {
         input = input.nowrap();
     }
     if let Some(label) = a.string("label") {
@@ -221,7 +224,27 @@ pub(super) fn build(
 
     let content = if line_numbers {
         let lines = edit.text.bytes().filter(|&b| b == b'\n').count() + 1;
-        let (nums, digits) = gutter_numbers(lines);
+        let input_key = format!("{scroll_key}-input");
+        let width = wrap.then(|| rune::memo::layout_with(&input_key, |r| r[2])).flatten().filter(|w| *w > 0.0);
+        let layout = width.map(|w| rune_kit::CodeLayoutSnapshot::build(&edit.text, &[], rune_kit::CodeLayoutOptions {
+            wrap_width: Some(w), wrap_anywhere: true, ..rune_kit::CodeLayoutOptions::new(font)
+        }));
+        if wrap {
+            input = input.key(input_key);
+        }
+        let (nums, digits) = if let Some(layout) = &layout {
+            use std::fmt::Write as _;
+            let digits = (lines.ilog10() as usize + 1).max(2);
+            let mut nums = String::new();
+            for line in layout.visible_lines() {
+                if line.source_line > 0 { nums.push('\n'); }
+                write!(&mut nums, "{:>digits$}", line.line_number).ok();
+                nums.extend(std::iter::repeat_n('\n', line.visual_row_count.saturating_sub(1)));
+            }
+            (nums, digits)
+        } else {
+            gutter_numbers(lines)
+        };
         let gutter_w = (digits as f32 * 8.0 + 16.0).max(36.0);
         let gutter_font = TextStyle::new(13.0, 440.0).mono().lh(line_height).features("'tnum' 1");
         let mut gutter = col()
@@ -236,10 +259,11 @@ pub(super) fn build(
             }
             let key = scroll_key.clone();
             let prefix = &edit.text[..start];
-            let line = prefix.bytes().filter(|&b| b == b'\n').count();
-            let column = prefix.rsplit('\n').next().unwrap_or_default().chars().count();
+            let line = layout.as_ref().and_then(|l| l.visual_row_for_byte(start)).map_or_else(
+                || prefix.bytes().filter(|&b| b == b'\n').count(), |r| r.visual_row);
+            let column = if wrap { 0 } else { prefix.rsplit('\n').next().unwrap_or_default().chars().count() };
             let position = std::cell::Cell::new(Some((line, column)));
-            gutter = gutter.key(format!("file-position-{reveal}")).on_layout_tx(
+            gutter = gutter.key(format!("file-position-{reveal}-{wrap}")).on_layout_tx(
                 move |_: &mut App, _, tx: &mut Tx| {
                     let Some((line, column)) = position.take() else { return };
                     tx.instant();
@@ -271,7 +295,7 @@ pub(super) fn build(
         .fill(p.standard.surface)
         .border(1.0, border_color)
         .min_h(80.0);
-    box_el = if line_numbers { box_el.scroll_xy() } else { box_el.scroll(ScrollSpec { stick_bottom: false }) }.child(content);
+    box_el = if line_numbers && !wrap { box_el.scroll_xy() } else { box_el.scroll(ScrollSpec { stick_bottom: false }) }.child(content);
 
 
     if let Some(w) = a.number("w").filter(|w| *w > 0.0) {
