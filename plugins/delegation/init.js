@@ -9,11 +9,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const Models = ctx.GetService("Models");
     const Composer = ctx.GetService("Composer");
     const Layout = ctx.GetService("Layout");
-    const Menu = ctx.GetService("Menu");
-    const editor = ctx.CreateEditor("");
-    const variant = ctx.CreateEditor("");
-    let selection;
-    let launch = { phase: "ready" };
 
     async function delegate(parentID, args, kind = "child") {
         if (!Server.CanWrite() || !parentID || (kind === "child" && !args.task?.trim())) {
@@ -164,8 +159,8 @@ module.exports = plugin.defineWindow((ctx) => {
         }
     }
 
-    const agents = ctx.AddPanel({
-        id: "agents", title: "Agents", order: 12, icon: "terminal",
+    ctx.AddPanel({
+        id: "agents", title: "Agents", order: 8, icon: "terminal",
         render(view, props) {
             const parent = Sessions.Get(props.sessionId);
             if (!parent) {
@@ -173,40 +168,8 @@ module.exports = plugin.defineWindow((ctx) => {
             }
             const list = children(parent);
             const working = list.filter((s) => s.busy).length;
-            const waiting = launch.phase === "creating";
             const rows = [
                 ui.text(`Agents · ${working} working`, { weight: "medium", size: 15 }),
-                ui.field({ key: "agent-task", editor, label: "Task", placeholder: "Delegate a task…", multiline: true, h: 84, readOnly: waiting }),
-                ui.row({ gap: 6, align: "center", wrap: true }, [
-                    ui.button({ key: "agent-model", text: selection?.name || "Parent model", disabled: waiting, async onPress() {
-                        const models = Models.List();
-                        const items = models.map((m, index) => ({ id: String(index), title: m.name, detail: m.providerName || m.providerId }));
-                        items.unshift({ id: "parent", title: "Parent model" });
-                        const id = await Menu.OpenAsync({ anchorKey: "agent-model", items });
-                        if (id != null) {
-                            selection = id === "parent" ? undefined : models[Number(id)];
-                            variant.SetText("");
-                            agents.Refresh();
-                        }
-                    } }),
-                    ...(selection ? [ui.field({ editor: variant, label: "Variant", placeholder: "Variant", w: 100, readOnly: waiting })] : []),
-                    ui.button({ key: "agent-start", text: waiting ? "Starting…" : "Delegate", disabled: waiting || !Server.CanWrite(), async onPress() {
-                        if (launch.phase !== "ready" || !editor.Text().trim()) {
-                            return;
-                        }
-                        launch = { phase: "creating", parent: parent.id };
-                        agents.Refresh();
-                        try {
-                            await delegate(parent.id, { task: editor.Text(), model: selection && `${selection.providerId}/${selection.modelId}`, variant: variant.Text().trim() });
-                            editor.SetText("");
-                        } catch (error) {
-                            Toast.Error("Delegation failed", String(error));
-                        } finally {
-                            launch = { phase: "ready" };
-                            agents.Refresh();
-                        }
-                    } }),
-                ]),
             ];
             if (parent.parentId) {
                 rows.push(ui.button({ text: "Open parent thread", onPress: () => Tabs.Open({ server: parent.serverId, sessionId: parent.parentId }) }));

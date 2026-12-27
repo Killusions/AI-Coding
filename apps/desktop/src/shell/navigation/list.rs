@@ -283,7 +283,7 @@ pub fn view(s: &App, p: &Pal) -> El {
         let new_btn = action_btn(p, "nav-new", &ic::EDIT, "New thread", false);
         let project = action_btn(p, "nav-add-project", &ic::PLUS, "Add project folder", false);
         let switch = action_btn(p, "nav-project-picker", &ic::FOLDER, "Switch project", false);
-        let terminal = action_btn(p, "nav-terminal", &ic::TERMINAL, "New terminal thread", false);
+        let terminal = action_btn(p, "nav-terminal", &ic::TERMINAL, "Terminal thread", false);
         let home = action_btn(p, "nav-home", &crate::view::sidebar::pinned_area::SESSIONS_STACK, t!("home.title"), home_active);
         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, search_label, false);
         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);

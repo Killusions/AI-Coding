@@ -107,7 +107,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddCommand({
         id: "thread",
-        title: "New terminal thread",
+        title: "Terminal thread",
         description: "Open a full-size shell in this project",
         group: "Terminal",
         section: "terminal",
@@ -119,8 +119,8 @@ module.exports = plugin.defineWindow((ctx) => {
     });
 
     ctx.AddMenuItem({
-        menu: "session.panel", id: "thread", title: "New terminal thread",
-        icon: "terminal", keybind: "terminal.thread", order: 21,
+        menu: "session.panel", id: "thread", title: "Terminal thread",
+        icon: "terminal", keybind: "terminal.thread", order: 7,
         when: () => Terminal.Available() && Server.CanWrite(),
         run: () => newThread(),
     });
@@ -260,7 +260,7 @@ module.exports = plugin.defineWindow((ctx) => {
         title: I18n.T("tab.title"),
         icon: "terminal",
         keybind: "terminal.new",
-        order: 20,
+        order: 6,
         when(sid) {
             return Boolean(sid) && Terminal.Available() && Sessions.Get(sid) != null;
         },

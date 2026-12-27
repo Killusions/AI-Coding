@@ -169,7 +169,7 @@ module.exports = plugin.defineWindow((ctx) => {
         title: I18n.T("command.open"),
         icon: "file-tree",
         keybind: "file.browse",
-        order: 30,
+        order: 4,
         when: hasSession,
         run: (sid) => browse(sid),
     });
@@ -179,7 +179,7 @@ module.exports = plugin.defineWindow((ctx) => {
         title: "Search files",
         icon: "magnifying-glass",
         keybind: "file.search",
-        order: 31,
+        order: 5,
         when: hasSession,
         run: (sid) => search(sid),
     });

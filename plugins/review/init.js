@@ -174,7 +174,7 @@ module.exports = plugin.defineWindow((ctx) => {
         title: "Diff",
         icon: "review",
         keybind: "review.open",
-        order: 10,
+        order: 3,
         when(sid) {
             const session = Sessions.Get(sid);
             return session != null && session.projectId != null && !Layout.Narrow();
