@@ -480,7 +480,8 @@ pub fn persistent_tab(
         ..TerminalConfig::default()
     };
     host.fetch_terminal_fonts_if_wasm();
-    let session = TerminalSession::spawn_persistent_pty(srv, info.id.clone(), config, observer, terminal_waker(host))?;
+    let clears = persist::clear_store(host, &srv.base, &info.id);
+    let session = TerminalSession::spawn_persistent_pty(srv, info.id.clone(), config, observer, clears, terminal_waker(host))?;
     Ok(TerminalTab {
         title_number: persist::number_from_title(&info.title).unwrap_or(0),
         custom_title: info.user_title.is_some(),

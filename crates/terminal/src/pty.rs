@@ -49,6 +49,11 @@ const SHOWN_AGAIN: Duration = Duration::from_millis(50);
 /// The longest a returning reader waits for that screen.
 const SHOW_WAIT: Duration = Duration::from_millis(16);
 
+pub struct ClearStore {
+    pub load: Box<dyn Fn() -> Option<i64> + Send>,
+    pub save: Box<dyn Fn(Option<i64>) + Send>,
+}
+
 #[derive(Clone, Debug)]
 pub struct TerminalConfig {
     pub cols: u16,
@@ -321,6 +326,7 @@ impl TerminalSession {
         pty_id: String,
         config: TerminalConfig,
         observer: bool,
+        clear_store: Option<ClearStore>,
         waker: Waker,
     ) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
@@ -333,9 +339,11 @@ impl TerminalSession {
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
             .name("terminal-persistent-pty".into())
-            .spawn(move || run_persistent_worker(server, pty_id, config, observer, rx, wait, worker_shared, waker))
+            .spawn(move || run_persistent_worker(server, pty_id, config, observer, rx, wait, worker_shared, waker, clear_store))
             .map_err(|e| format!("failed to spawn terminal PTY worker: {e}"))?;
         // A page has no threads: a task of its event loop (`persistent_pty_web.rs`).
+        #[cfg(target_arch = "wasm32")]
+        drop(clear_store);
         #[cfg(target_arch = "wasm32")]
         crate::persistent_pty::web::start(server, pty_id, config, observer, rx, wait, worker_shared, waker);
         Ok(Self { shared, inbox })

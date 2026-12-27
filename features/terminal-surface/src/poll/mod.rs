@@ -199,6 +199,7 @@ fn attach_terminal(
     let now = host.clock();
     let theme = host.terminal_theme(ops::terminal_dark(host));
     let waker = ops::terminal_waker(host);
+    let clears = crate::persist::clear_store(host, &srv.base, id);
     host.fetch_terminal_fonts_if_wasm();
     let Some(ws) = host.terminal_mut().workspaces.get_mut(wk) else {
         return false;
@@ -213,7 +214,7 @@ fn attach_terminal(
         theme,
         ..TerminalConfig::default()
     };
-    match TerminalSession::spawn_persistent_pty(srv, id.to_owned(), config, observer, waker) {
+    match TerminalSession::spawn_persistent_pty(srv, id.to_owned(), config, observer, clears, waker) {
         Ok(session) => {
             tab.session.reattach(session);
             grid::evict_tab_rows(id);

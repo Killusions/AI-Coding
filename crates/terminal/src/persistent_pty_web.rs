@@ -412,7 +412,7 @@ async fn fetch_ticket(
     let tag = format!("terminal-snapshot:{id}:{fetch_gen}");
     let cancelled = Arc::new(AtomicBool::new(false));
     let mut abort_guard = FetchAbortGuard::new(tag.clone(), Arc::clone(&cancelled), control);
-    let mut fetch_fut = std::pin::pin!(ureq_web::with_abort_tag_async(&tag, fetch(server, pty_id, id, observer)));
+    let mut fetch_fut = std::pin::pin!(ureq_web::with_abort_tag_async(&tag, fetch(server, pty_id, id, observer, None)));
     loop {
         if !buffered.drain_from(cmd_rx) {
             return FetchOutcome::Shutdown;
@@ -553,7 +553,7 @@ pub(crate) fn start(
                 }
             }
             socket.release_pre_worker_cap();
-            let Some(mut worker) = Worker::new(&config, &snapshot, &shared, &waker, &id) else {
+            let Some(mut worker) = Worker::new(&config, &snapshot, &shared, &waker, &id, None) else {
                 control.borrow_mut().clear_active_socket();
                 drop(socket);
                 return finish(&shared, &waker, (SessionStatus::Failed(ENGINE_LOAD_FAILED.into()), false));

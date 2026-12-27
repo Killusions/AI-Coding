@@ -15,6 +15,17 @@ use crate::pty::{
 use crate::types::{MouseKind, VtEvent};
 
 impl Worker<'_> {
+    fn remember_clear(&mut self) {
+        let alternate = self.shared.snapshot.lock().alt_screen;
+        if alternate {
+            return;
+        }
+        self.clear_at = None;
+        if let Some(store) = &self.clear_store {
+            (store.save)(Some(self.output_offset));
+        }
+    }
+
     /// Takes every command, then the socket's output up to the coalescing budget.
     #[inline(never)]
     pub(super) fn step(&mut self, cmd_rx: &Receiver<WorkerCmd>, ws: &mut dyn Link) -> Flow {
@@ -99,11 +110,14 @@ impl Worker<'_> {
                             input_buf.extend_from_slice(CTRL_BREAK);
                         },
                         WorkerCmd::Mouse(_) if self.deferred.is_some() => {}
-                        cmd @ (WorkerCmd::WriteRaw(_) | WorkerCmd::Key(_) | WorkerCmd::Paste(_)) if self.deferred.is_some() => {
+                        cmd @ (WorkerCmd::ClearScreen | WorkerCmd::WriteRaw(_) | WorkerCmd::Key(_) | WorkerCmd::Paste(_)) if self.deferred.is_some() => {
                             if let Some(d) = &mut self.deferred { d.push(cmd); }
                         }
                         WorkerCmd::Show(reply) => show.push(reply),
                         other => {
+                            if matches!(other, WorkerCmd::ClearScreen) {
+                                self.remember_clear();
+                            }
                             if !apply_worker_cmd(other, &mut self.screen, self.shared, &mut input_buf, &mut dirty) {
                                 return Flow::End(None);
                             }
@@ -137,6 +151,17 @@ impl Worker<'_> {
                 Ok(WsMsg::Binary(bytes)) if self.conn.accepts_output() => {
                     fed += bytes.len();
                     let bytes = &bytes[..];
+                    let start = self.output_offset;
+                    self.output_offset += bytes.len() as i64;
+                    // Replay the prompt and shell integration up to the clear, even when
+                    // the server coalesces output from both sides into a single frame.
+                    let bytes = if let Some(at) = self.clear_at && at <= self.output_offset {
+                        let (before, after) = bytes.split_at((at - start) as usize);
+                        self.screen.feed(before, self.shared, self.waker);
+                        self.screen.core.clear_screen();
+                        self.clear_at = None;
+                        after
+                    } else { bytes };
                     #[cfg(not(target_arch = "wasm32"))]
                     let bytes = if let super::Recovery::Retained { core, remaining } = &mut self.recovery {
                         let (past, fresh) = bytes.split_at(bytes.len().min(*remaining));
@@ -195,6 +220,9 @@ impl Worker<'_> {
             {
                 let mut encoded = Vec::new();
                 for cmd in deferred.items {
+                    if matches!(cmd, WorkerCmd::ClearScreen) {
+                        self.remember_clear();
+                    }
                     let _ = apply_worker_cmd(cmd, &mut self.screen, self.shared, &mut encoded, &mut dirty);
                 }
                 if !encoded.is_empty() {
@@ -203,6 +231,9 @@ impl Worker<'_> {
                 }
             }
             let ended = matches!(event, Event::Exited { .. } | Event::SocketClosed);
+            if matches!(event, Event::Exited { .. }) && let Some(store) = &self.clear_store {
+                (store.save)(None);
+            }
             let effects = self.conn.step(event);
             dirty.mark_immediate();
             if let Some(flow) = self.carry_out(effects, ws) {

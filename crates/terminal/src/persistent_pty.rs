@@ -89,6 +89,7 @@ impl DeferredInput {
         let (len, allow_empty) = match &cmd {
             WorkerCmd::WriteRaw(data) => (data.len(), false),
             WorkerCmd::Paste(text) => (text.len(), false),
+            WorkerCmd::ClearScreen => (0, true),
             WorkerCmd::Key(key) => (key.text.as_ref().map_or(0, String::len), true),
             _ => return,
         };
@@ -135,13 +136,17 @@ pub(crate) fn run_persistent_worker(
     wait: Arc<SocketWait>,
     shared: Arc<SharedState>,
     waker: Waker,
+    clear_store: Option<crate::pty::ClearStore>,
 ) {
     let id = attachment_id();
-    let (snapshot, url) = match opencode_kit::async_task::block_on_fast(fetch(&server, &pty_id, &id, observer)) {
+    let saved = clear_store.as_ref().and_then(|store| (store.load)());
+    let (snapshot, url) = match opencode_kit::async_task::block_on_fast(fetch(&server, &pty_id, &id, observer, saved)) {
         Ok(start) => start,
         Err(status) => return finish(&shared, &waker, status),
     };
-    let Some(mut worker) = Worker::new(&config, &snapshot, &shared, &waker, &id) else { return };
+    let clear = retained_clear(&snapshot, saved);
+    let Some(mut worker) = Worker::new(&config, &snapshot, &shared, &waker, &id, clear) else { return };
+    worker.clear_store = clear_store;
     let ws = match connect(&url) {
         Ok(socket) => socket,
         // Setting the socket up failed (`socket.errored`).
@@ -273,11 +278,15 @@ fn connect(url: &str) -> tungstenite::Result<Socket> {
 
 /// The server's snapshot of the terminal and the address to attach at (a one-use ticket in it),
 /// or how the attachment ends before it starts.
-async fn fetch(server: &Server, pty_id: &str, id: &str, observer: bool) -> Result<(PersistentPtySnapshot, String), (SessionStatus, bool)> {
+async fn fetch(server: &Server, pty_id: &str, id: &str, observer: bool, saved: Option<i64>) -> Result<(PersistentPtySnapshot, String), (SessionStatus, bool)> {
     let snapshot = server.terminal_snapshot(pty_id).await.map_err(|e| gone(&e))?;
-    let from = replay_start(&snapshot);
+    let from = replay_start(&snapshot, retained_clear(&snapshot, saved));
     let url = server.terminal_connect_url(pty_id, from, id, observer).await.map_err(|e| gone(&e))?;
     Ok((snapshot, url))
+}
+
+fn retained_clear(snapshot: &PersistentPtySnapshot, saved: Option<i64>) -> Option<i64> {
+    saved.filter(|offset| (snapshot.info.head..=snapshot.info.tail).contains(offset))
 }
 
 /// Whether the server still has every byte the terminal wrote (`head` 0), so the attachment
@@ -285,9 +294,9 @@ async fn fetch(server: &Server, pty_id: &str, id: &str, observer: bool) -> Resul
 /// emulator, whose 2 MiB holds about 1,700 lines of scrollback; its raw output buffer's 2 MiB
 /// holds far more, so a terminal reopened after a restart gets back its whole scrollback (up
 /// to this window's own cap) until the server first drops output.
-fn replay_start(snapshot: &PersistentPtySnapshot) -> i64 {
+fn replay_start(snapshot: &PersistentPtySnapshot, clear: Option<i64>) -> i64 {
     let info = &snapshot.info;
-    if info.head == 0 || (cfg!(unix) && matches!(info.command.rsplit('/').next(), Some("zsh" | "bash" | "fish"))) {
+    if clear.is_some() || info.head == 0 || (cfg!(unix) && matches!(info.command.rsplit('/').next(), Some("zsh" | "bash" | "fish"))) {
         info.head
     } else {
         info.tail
@@ -389,6 +398,9 @@ struct Worker<'a> {
     next_move_at: Option<Instant>,
     /// Unencoded input held until `replay_complete` when `head == 0` skips the checkpoint.
     deferred: Option<DeferredInput>,
+    clear_store: Option<crate::pty::ClearStore>,
+    output_offset: i64,
+    clear_at: Option<i64>,
     #[cfg(not(target_arch = "wasm32"))]
     recovery: Recovery,
 }
@@ -396,18 +408,18 @@ struct Worker<'a> {
 impl<'a> Worker<'a> {
     /// Restores the emulator with the snapshot's checkpoint (unless the whole output replays) at
     /// the server's size, published and ready to attach a socket; `None` when the emulator can't start.
-    fn new(config: &TerminalConfig, snapshot: &PersistentPtySnapshot, shared: &'a SharedState, waker: &'a Waker, id: &'a str) -> Option<Self> {
+    fn new(config: &TerminalConfig, snapshot: &PersistentPtySnapshot, shared: &'a SharedState, waker: &'a Waker, id: &'a str, clear: Option<i64>) -> Option<Self> {
         let core = build_core(config, None).ok()?;
         let mut screen = Screen::new(core, false);
         let mut grid = Grid { cell_px: (config.cell_w_px.max(1), config.cell_h_px.max(1)), size: (config.cols.max(1), config.rows.max(1)) };
         grid.resize(&mut screen.core, snapshot.info.size);
         screen.core.feed(DEFAULT_CURSOR);
-        let from = replay_start(snapshot);
-        if snapshot.info.head != 0 {
+        let from = replay_start(snapshot, clear);
+        if snapshot.info.head != 0 && clear.is_none() {
             screen.core.feed(&snapshot.checkpoint);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let recovery = if from > 0 && from < snapshot.info.tail {
+        let recovery = if clear.is_none() && from > 0 && from < snapshot.info.tail {
             let mut core = Box::new(build_core(config, None).ok()?);
             grid.resize(&mut core, snapshot.info.size);
             core.feed(DEFAULT_CURSOR);
@@ -433,6 +445,9 @@ impl<'a> Worker<'a> {
             paced_move: None,
             next_move_at: None,
             deferred: (from == 0 || from < snapshot.info.tail).then(DeferredInput::default),
+            clear_store: None,
+            output_offset: from,
+            clear_at: clear.filter(|&offset| offset > from),
             #[cfg(not(target_arch = "wasm32"))]
             recovery,
         })

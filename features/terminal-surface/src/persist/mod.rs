@@ -57,6 +57,28 @@ pub enum StorageRowRead {
 /// `capture()` timeouts / `wasm32`).
 pub type StorageRowReader = fn(namespace: &'static str, key: &str) -> StorageRowRead;
 
+pub(crate) fn clear_store(host: &dyn TerminalSurfaceHost, server: &str, id: &str) -> Option<terminal::pty::ClearStore> {
+    if !host.persists() || cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    const NS: &str = "plugin.terminal.clears";
+    let read = host.terminal_storage_reader()?;
+    let write = host.terminal_storage_writer()?;
+    let key = row_key(server, id);
+    let lookup = key.clone();
+    let server = server.to_owned();
+    Some(terminal::pty::ClearStore {
+        load: Box::new(move || match read(NS, &lookup) {
+            StorageRowRead::Present(value) => value.as_i64(),
+            _ => None,
+        }),
+        save: Box::new(move |offset| {
+            let row = offset.map_or(BatchRow::Delete, |n| BatchRow::Set(n.to_string()));
+            write(NS, server.clone(), vec![(key.clone(), row)], false);
+        }),
+    })
+}
+
 #[derive(Clone)]
 struct PendingTabCapture {
     id: String,
