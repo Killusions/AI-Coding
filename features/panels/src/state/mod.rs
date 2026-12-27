@@ -246,24 +246,24 @@ pub struct PanelDrawnRects {
 }
 
 #[derive(Default)]
-pub enum DiffSize {
+pub enum SideSize {
     #[default]
     Normal,
-    Maximized(String),
+    Maximized,
 }
 
-impl DiffSize {
-    pub fn maximized(&self, sid: &str) -> bool {
-        matches!(self, Self::Maximized(id) if id == sid)
+impl SideSize {
+    pub fn maximized(&self) -> bool {
+        matches!(self, Self::Maximized)
     }
 
-    pub fn toggle(&mut self, sid: &str) {
-        *self = if self.maximized(sid) { Self::Normal } else { Self::Maximized(sid.to_owned()) };
+    pub fn toggle(&mut self) {
+        *self = if self.maximized() { Self::Normal } else { Self::Maximized };
     }
 }
 
 pub struct SideState {
-    pub diff_size: DiffSize,
+    pub size: SideSize,
     /// Stable non-zero per-window slot identity used by retained presentation layers.
     pub(crate) window_id: u32,
     /// The chat/side divider's gesture, over the chat panel's width.
@@ -475,7 +475,7 @@ impl Default for SideState {
             pane_drag: Default::default(),
             focus: SideFocus::default(),
             active_pane_focus: SessionPane::Side,
-            diff_size: DiffSize::Normal,
+            size: SideSize::Normal,
             background_open: BackgroundOpen::Idle,
             close_guard: CloseTabGuard::Disarmed,
             closing: Default::default(),

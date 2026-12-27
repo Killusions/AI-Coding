@@ -337,15 +337,14 @@ pub fn chat_width(host: &dyn PanelsHost, zoomed_w: f32) -> f32 {
 /// The side region's open width: what the chat panel leaves of the row.
 pub fn side_width(host: &dyn PanelsHost, zoomed_w: f32) -> f32 {
     let avail = session_row_available(host, zoomed_w);
-    if diff_maximized(host) {
+    if side_maximized(host) {
         return avail;
     }
     (avail - chat_width(host, zoomed_w)).max(0.0)
 }
 
-pub fn diff_maximized(host: &dyn PanelsHost) -> bool {
-    host.panel_session_id().is_some_and(|sid| host.side().diff_size.maximized(sid))
-        && crate::state::pane_shown_tab(host, SessionPane::Side).as_deref() == Some("review:changes")
+pub fn side_maximized(host: &dyn PanelsHost) -> bool {
+    host.side().size.maximized() && host.panel_session_id().is_some()
 }
 
 /// The widest a drag takes the chat panel (`panel.max`).

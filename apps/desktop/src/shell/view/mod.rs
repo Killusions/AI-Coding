@@ -588,7 +588,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
         surface(page)
     };
     // Keep the hidden timeline at its restored width to avoid reflowing every message twice.
-    let panel = if !s.settings_open() && !s.narrow() && s.side_open() && crate::panels::width::diff_maximized(s) {
+    let panel = if !s.settings_open() && !s.narrow() && s.side_open() && crate::panels::width::side_maximized(s) {
         panel.w(s.chat_width(win_w)).opacity(0.0).inert().a11y_hidden()
     } else {
         panel

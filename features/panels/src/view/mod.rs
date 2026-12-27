@@ -192,7 +192,7 @@ pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32)
         return estimate;
     }
     let side_w = side_width(host, zoomed_w);
-    if side_w <= 0.0 || crate::width::diff_maximized(host) {
+    if side_w <= 0.0 || crate::width::side_maximized(host) {
         return estimate;
     }
     let exact_x = (zoomed_w - side_w - 16.0).max(0.0);

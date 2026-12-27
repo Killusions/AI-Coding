@@ -253,28 +253,27 @@ impl PanelsHost for App {
 
     fn panel_tabs_stamp(&self) -> u64 { tabs_stamp::panel_tabs_stamp(self) }
     fn panel_end_slots_version(&self) -> u64 {
-        let maximized = self.panel_session_id().is_some_and(|id| self.kernel.slots.get(&SIDE).diff_size.maximized(id));
+        let maximized = self.kernel.slots.get(&SIDE).size.maximized();
         crate::plugin_host::panel_end_slots_version(self).wrapping_mul(2) + u64::from(maximized)
     }
     fn panel_end_slots(&self, p: &Pal, sid: &str, pane: SessionPane) -> Vec<El> {
         let mut slots = crate::plugin_host::panel_end_slots(self, p, sid, pane);
-        if pane == SessionPane::Side && self.pane_shown_tab(pane).as_deref() == Some("review:changes") {
-            let full = self.kernel.slots.get(&SIDE).diff_size.maximized(sid);
-            let label = if full { "Restore Diff" } else { "Maximize Diff" };
-            let id = sid.to_owned();
+        if pane == SessionPane::Side {
+            let full = self.kernel.slots.get(&SIDE).size.maximized();
+            let label = if full { "Restore side panel" } else { "Maximize side panel" };
             static MAXIMIZE: rune::Icon = rune::Icon {
-                name: "maximize-diff", view: 20.0,
+                name: "maximize-side", view: 20.0,
                 body: r#"<path d="M4 9V4h5m2 0h5v5m0 2v5h-5m-2 0H4v-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
             };
             static RESTORE: rune::Icon = rune::Icon {
-                name: "restore-diff", view: 20.0,
+                name: "restore-side", view: 20.0,
                 body: r#"<path d="M4 8h4V4m4 0v4h4m0 4h-4v4m-4 0v-4H4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
             };
-            slots.push(rune::el().key("diff-maximize").role("button").label(label).help(label)
+            slots.push(rune::el().key("side-maximize").role("button").label(label).help(label)
                 .size(28.0, 28.0).center().radius(6.0).hover(p.hover)
                 .child(rune::icon(if full { &RESTORE } else { &MAXIMIZE }, 18.0).color(p.icon_muted))
                 .on_press(move |s: &mut App, tx: &mut Tx| {
-                    s.kernel.slots.get_mut(&SIDE).diff_size.toggle(&id);
+                    s.kernel.slots.get_mut(&SIDE).size.toggle();
                     state::flight::cancel(s);
                     tx.instant();
                 }));
