@@ -10,7 +10,7 @@ use super::super::{
 };
 use super::{Inputs, MsgIx, Open, SpanBuilder, SpanOut, TurnBuild, run_at, run_key};
 use crate::compaction::Run;
-use crate::detail::{Placement, notice_placement};
+use crate::detail::{Placement, notice_placement, watch_label};
 use crate::turns::{self, Entry};
 
 pub(super) struct ProjectHost<'a> {
@@ -22,6 +22,13 @@ pub(super) struct ProjectHost<'a> {
 
 fn has_sources(sources_enabled: bool, t: &Transcript, index: usize) -> bool {
     sources_enabled && crate::sources_chip::of(t, index).is_some()
+}
+
+fn watch_message(message: &Message) -> Option<&str> {
+    match message {
+        Message::Notice(n) => watch_label(n),
+        _ => None,
+    }
 }
 
 fn last_run_step_has_error(before: &[Message]) -> bool {
@@ -80,6 +87,12 @@ pub(super) fn project_inner(
         .map(|(i, m)| (range.start + i, m))
         .peekable();
     while let Some((mi, m)) = at.next() {
+        if let Some(label) = watch_message(m)
+            && mi > 0 && fork_at != Some(mi) && watch_message(&messages[mi - 1]) == Some(label)
+        {
+            turn_build.push_if_open(Entry::Skip);
+            continue;
+        }
         if fork_at == Some(mi) {
             turn_build.flush(&host.cache, t, &mut out, mi, false, detail, script_diffs, flatten_cm, turn_diffs, !open.reply_emitted);
             seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
@@ -451,10 +464,17 @@ pub(super) fn project_inner(
     // Background shells and subagents that came back wait, each a notice of its own, in the
     // order the server admitted them (`visibleTimelineMessages`): above the run's tail, where
     // each lands as it is delivered, under the same key.
+    let mut previous_watch = messages.last().and_then(watch_message);
     let notices: Vec<RowSpec> = match host.inbox {
         Some(i) if inp.revert.is_none() => i
             .waiting_notices()
             .filter(|n| !echoes_user_shell_in(t, shown, n) && notice_placement(n, detail) != Placement::Hidden)
+            .filter(|n| {
+                let watch = watch_label(n);
+                let repeated = watch.is_some() && watch == previous_watch;
+                previous_watch = watch;
+                !repeated
+            })
             .map(|n| {
                 let subagent = matches!(n.kind, opencode_kit::model::NoticeKind::Finished(ref f) if f.subagent);
                 RowSpec {

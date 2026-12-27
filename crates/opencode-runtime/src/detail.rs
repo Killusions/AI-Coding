@@ -183,6 +183,13 @@ pub fn tool_category(name: &str) -> Category {
     }
 }
 
+pub fn watch_label(n: &opencode_kit::model::Notice) -> Option<&str> {
+    match &n.kind {
+        opencode_kit::model::NoticeKind::Text(label) if matches!(label.as_str(), "Review watch update" | "Pipeline update") => Some(label),
+        _ => None,
+    }
+}
+
 /// Where a notice shows (`timeline-next/rules.ts`'s `noticePlacement`): a switched agent or
 /// model and a move always keep their own row; the rest follow Notices. Background work that
 /// came back follows the setting its launch follows, Subagents or Shell, as an event of its own,
@@ -191,6 +198,8 @@ pub fn notice_placement(n: &opencode_kit::model::Notice, d: &Detail) -> Placemen
     use opencode_kit::model::NoticeKind;
     match (&n.kind, d.placement(Category::Notices)) {
         (NoticeKind::Idle(_), _) => Placement::Hidden,
+        // The expanded group would repeat its only label as a child.
+        (_, Placement::Grouped) if watch_label(n).is_some() => Placement::Separate,
         (NoticeKind::Finished(f), _) => {
             let placement = d.placement(if f.subagent { Category::Subagents } else { Category::Shell });
             if placement == Placement::Hidden && !f.required { Placement::Hidden } else { Placement::Separate }

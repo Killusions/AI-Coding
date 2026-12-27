@@ -225,10 +225,12 @@ exports.register = function (ctx, app) {
     }
 
     const reading = new Set();
-    async function check(w) {
+    async function check(token) {
+        const w = watches.Get().find(item => item.token === token);
+        if (!w || reading.has(w.key) || !writable()) { return; }
         const server = Sessions.Get(w.sid)?.serverId;
         const current = () => server && writable() && Sessions.Get(w.sid)?.serverId === server && watches.Get().some((item) => item.token === w.token);
-        if (reading.has(w.key) || !current()) { return; }
+        if (!server) { return; }
         reading.add(w.key);
         try {
             let report = w.delivery;
@@ -256,7 +258,8 @@ exports.register = function (ctx, app) {
                 const posted = await Server.RequestAsync("POST", `/api/session/${w.sid}/synthetic`, {
                     id: report.id, text: message, description: w.pipeline ? "Pipeline update" : "Review watch update", delivery: "queue", resume: true,
                 }, { server });
-                if (!current()) { return; }
+                // A session switch during the POST must not queue an acknowledged update again.
+                if (!watches.Get().some(item => item.token === token && item.delivery?.id === report.id)) { return; }
                 if (!posted.ok) {
                     replace(w.key, { ...w, phase: "retrying", delivery: report });
                     return;
@@ -278,7 +281,7 @@ exports.register = function (ctx, app) {
     function pollWatches() {
         if (writable()) {
             for (const w of watches.Get()) {
-                task.spawn(() => check(w));
+                task.spawn(() => check(w.token));
             }
         }
         task.delay(30, pollWatches);
@@ -296,8 +299,7 @@ exports.register = function (ctx, app) {
     if (app) {
         Contracts.Provide("forge", {
             start(token) {
-                const watch = watches.Get().find((item) => item.token === token);
-                if (watch) { task.spawn(() => check(watch)); }
+                task.spawn(() => check(token));
             },
         });
         task.delay(1, pollWatches);
