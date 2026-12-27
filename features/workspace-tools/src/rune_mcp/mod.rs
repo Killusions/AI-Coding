@@ -47,7 +47,7 @@ pub const REMOTE_HOST_CONTROL_MCP_ERROR: &str =
 pub const RPC_ATTACHED_BROWSER_MCP_ERROR: &str =
     "This session is attached to the built-in experimental.browser tools; local browser_* MCP tools are refused.";
 /// Sent in `initialize.result.instructions` for the attached `rune` client MCP server.
-pub const MCP_INSTRUCTIONS: &str = "OpenCode (Rune) UI tools for sessions open in OpenCode (Rune). For requested interactive visuals or charts that explain trends or comparisons, pass self-contained HTML to html_preview, inspect it, then call html_render with its title and measured height. The page appears in this chat; don't repeat it or substitute a tool screenshot. Don't start a server or use browser tools to show results. For an image the user wants to save or share, provide the image file instead.";
+pub const MCP_INSTRUCTIONS: &str = "OpenCode (Rune) UI tools for sessions open in OpenCode (Rune). Use a chart whenever the data shows a trend or comparison. Show any visual the user asks for directly in this chat. Pass self-contained HTML to html_preview, inspect it, then call html_render with its title and measured height. Don't repeat the rendered page or substitute a screenshot or text description. Don't start a server or use browser tools to show results. For an image the user wants to save or share, provide a PNG file and its path instead of using html_render.";
 
 /// Whether an MCP tool name belongs to the legacy local `browser_*` / `browser_cdp` tool family.
 pub fn is_browser_tool(name: &str) -> bool {
