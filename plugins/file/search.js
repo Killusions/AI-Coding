@@ -100,14 +100,21 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     query.Submitted.Connect(() => state.phase === "results" && current(state.request) ? move(1) : find());
     query.KeyPressed.Connect(() => move(-1));
     replacement.Submitted.Connect(() => replace(false));
-    const button = (key, text, onPress, disabled = false, active = false) => ui.button({
-        key: `files-${key}`, text, size: "small", variant: key === "find" ? "primary" : active ? "neutral" : "ghost-muted", disabled: busy() || disabled, onPress,
+    const button = (key, text, onPress, disabled = false, help = text) => ui.button({
+        key: `files-${key}`, text, help, size: "small", variant: key === "find" ? "primary" : "ghost-muted", disabled: busy() || disabled, onPress,
     });
-    const toggle = (key, label) => button(key, label, () => {
-        options[key] = !options[key];
-        show({ phase: "idle" });
-        if (query.Text()) { return find(); }
-    }, false, options[key]);
+    const toggle = (key, label, text) => {
+        const props = {
+            key: `files-${key}`, label, help: `${label}: ${options[key] ? "on" : "off"}`, size: "small",
+            variant: options[key] ? "neutral" : "ghost-muted", disabled: busy(),
+            onPress() {
+                options[key] = !options[key];
+                show({ phase: "idle" });
+                if (query.Text()) { return find(); }
+            },
+        };
+        return text ? ui.button({ ...props, text }) : ui.iconButton({ ...props, icon: options[key] ? "eye" : "outline-eye-slash" });
+    };
     const panel = ctx.AddPanel({
         id: "search", title: "Search files", icon: "magnifying-glass", launcher: false, width: 480,
         onClose() { state = { phase: "idle" }; },
@@ -154,15 +161,19 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
             const status = state.phase === "searching" ? "Searching…" : state.phase === "writing" ? "Replacing…"
                 : state.phase === "error" ? state.note : visible ? [state.note, hits.length ? `${state.selected + 1} / ${hits.length}` : "No matches",
                     state.truncated && "First 500 only · refine search to replace all", state.skipped && `${state.skipped} large or unreadable files skipped`].filter(Boolean).join(" · ")
-                    : "Press Enter to search the workspace";
+                    : undefined;
             return ui.col({ w: "full", h: "full", pad: 8, gap: 6 }, [
                 ui.row(row, [ui.field({ ...field, key: "files-query", editor: query, label: "Find", placeholder: "Find", keys: ["Shift+Enter"] }),
-                    toggle("sensitive", "Aa"), toggle("regex", ".*"), button("prev", "↑", () => move(-1), !hits.length), button("next", "↓", () => move(1), !hits.length)]),
+                    toggle("sensitive", "Match case", "Aa"), toggle("regex", "Use regular expression", ".*"),
+                    button("prev", "↑", () => move(-1), !hits.length, "Previous match (Shift+Enter)"),
+                    button("next", "↓", () => move(1), !hits.length, "Next match (Enter)"),
+                    button("find", "Search", () => find(), !query.Text(), "Search workspace (Enter)")]),
                 ui.row(row, [ui.field({ ...field, key: "files-replacement", editor: replacement, label: "Replace", placeholder: "Replace" }),
-                    button("replace", "Replace", () => replace(false), locked), button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated)]),
-                ui.row(row, [toggle("ignored", "Include ignored"), ui.spacer(), button("find", "Search", () => find(), !query.Text())]),
-                ui.text(status, { size: 12, color: state.phase === "error" ? "status-danger" : "text-muted", wrap: true }),
-                ui.divider({ color: "border-base" }),
+                    toggle("ignored", "Include ignored files"),
+                    button("replace", "Replace", () => replace(false), locked, "Replace selected match (Enter)"),
+                    button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated, "Replace all matches")]),
+                ...(status ? [ui.text(status, { size: 12, color: state.phase === "error" ? "status-danger" : "text-muted", wrap: true }),
+                    ui.divider({ color: "border-base" })] : []),
                 ui.col({ key: `files-hits-${page}`, w: "full", grow: 1, minH: 0, scrollY: true }, rows),
                 ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => show({ ...state, selected: page - 50 }), !page),
                     button("more", "Next 50", () => show({ ...state, selected: page + 50 }), page + 50 >= hits.length)])] : []),
