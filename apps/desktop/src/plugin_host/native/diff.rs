@@ -271,6 +271,19 @@ fn doc_get<R>(
 fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
     let obj = ctx.new_object(16);
     set_str_field(ctx, obj, "sessionId", sid);
+    if vmx.half.id.as_ref() == "review" {
+        use crate::plugin_host::ui::editable_diff::search;
+        doc_get(ctx, obj, sid, "VisiblePath", Dep::DiffView, search::visible, |ctx, path| opt_str_val(ctx, path.as_deref()));
+        doc_get(ctx, obj, sid, "SearchRows", Dep::DiffView, search::rows, |ctx, rows| ctx.new_str(&rows));
+        let id = sid.to_owned();
+        method(ctx, obj, "RevealMatch", move |ctx, args| {
+            check_ctx(ctx, "DiffDocument.RevealMatch")?;
+            let raw = arg_str(ctx, args, 0)?;
+            let sid = id.clone();
+            defer_review_action("DiffDocument.RevealMatch", move |s, tx| search::reveal(s, &sid, &raw, tx))?;
+            Ok(Val::UNDEFINED)
+        });
+    }
 
     doc_get(ctx, obj, sid, "Totals", Dep::DiffTotals, |app, id| crate::files::split::ready_module(app).map_or((0, 0, 0), |m| (m.diff_totals)(app, id)), |ctx, (files, added, removed)| {
         data_to_val(ctx, &map([

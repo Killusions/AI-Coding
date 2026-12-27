@@ -3,10 +3,11 @@ use std::ops::Range;
 use opencode_code_view::diff::view::{diff_look, single_number};
 use opencode_kernel::Slot;
 use rune::{Caret, Color, El, TextEdit, TextHighlight, Tx, text_input};
-use rune_kit::diff::{DiffMode, DiffRowMeta, DiffState, Expand, FileDiff, LineRef, Side};
+use rune_kit::diff::{DiffMode, DiffRowMeta, DiffState, Expand, FileDiff, Side};
 use rune_kit::syntax::SyntaxTheme;
 use rune_psychoscript::NodeArgs;
 mod comment;
+pub(in crate::plugin_host) mod search;
 
 use super::nodes::field::{
     HandedKey, edit_target, find_handed_key, notify_aux_or_changed, notify_aux_or_key,
@@ -26,7 +27,7 @@ pub(in crate::plugin_host) fn revision(app: &App, session: &str) -> u64 {
         .slots
         .try_untracked(&BUFFER)
         .filter(|b| b.session == session)
-        .map_or(0, |b| b.state.rev())
+        .map_or(0, |b| b.state.rev().rotate_left(32) ^ b.state.visible_file() as u64)
 }
 
 #[derive(Default)]
@@ -39,9 +40,8 @@ struct Buffer {
     combined: bool,
     review_rev: Option<u64>,
     expanded: bool,
-    reveal: u64,
     hunk: Option<HunkEditor>,
-    search_selection: Option<(Range<usize>, Vec<usize>)>,
+    found: Option<search::Match>,
     pending: Option<PendingCaret>,
 }
 
@@ -227,7 +227,7 @@ impl Buffer {
             .set_carets(Caret::selection(anchor, focus), others);
         hunk.carets = hunk.input.carets();
         hunk.input.focused = true;
-        self.search_selection = None;
+        self.found = None;
         self.state.invalidate_highlights();
         true
     }
@@ -269,12 +269,12 @@ impl Buffer {
     }
 }
 
-fn code_text(row: &mut El, split: bool) -> Option<&mut El> {
+fn code_text(row: &mut El, split: bool, side: Side) -> Option<&mut El> {
     row.expand_memo();
     let row = if split {
         row.children
             .iter_mut()
-            .find(|el| el.key.as_deref() == Some("new"))?
+            .find(|el| el.key.as_deref() == Some(if side == Side::New { "new" } else { "old" }))?
     } else {
         row
     };
@@ -364,13 +364,14 @@ fn decorate(
     selection: Color,
 ) -> El {
     row = single_number(meta, row);
+    let buffer = app.kernel.slots.get(&BUFFER);
+    search::highlight(buffer, meta, &mut row, ink, selection);
     let Some(line) = meta.new_line else {
         return row;
     };
-    let buffer = app.kernel.slots.get(&BUFFER);
     let file = &buffer.state.files()[meta.file];
     let split = buffer.state.mode() == DiffMode::Split;
-    let Some(text) = code_text(&mut row, split) else {
+    let Some(text) = code_text(&mut row, split, Side::New) else {
         return row;
     };
     let wrap = buffer.state.wrap();
@@ -383,23 +384,6 @@ fn decorate(
         let raw = &hunk.input.text[range.clone()];
         for &caret in &hunk.carets {
             append_selection(text, raw, wrap, range.clone(), caret, ink, selection);
-        }
-    } else if meta.file == buffer.active
-        && let Some((selection_range, starts)) = &buffer.search_selection
-        && let Some(raw) = file.text(Side::New)
-    {
-        let idx = line as usize - 1;
-        if idx < starts.len() {
-            let range = line_content(raw, starts, idx);
-            append_selection(
-                text,
-                &raw[range.clone()],
-                wrap,
-                range,
-                Caret::selection(selection_range.start, selection_range.end),
-                ink,
-                selection,
-            );
         }
     }
     let view = std::mem::replace(text, rune::el()).key(key.clone());
@@ -471,7 +455,6 @@ pub(super) fn build(
     cx::read(Dep::DiffView(sid.clone()));
     let combined = a.flag("diffCombined");
     let expanded = a.flag("diffExpand");
-    let reveal = a.number("diffReveal").unwrap_or_default() as u64;
     let mode = if a.flag("diffSplit") {
         DiffMode::Split
     } else {
@@ -486,7 +469,6 @@ pub(super) fn build(
     let sync = !same
         || current.is_some_and(|b| {
             b.expanded != expanded
-                || b.reveal != reveal
                 || b.state.mode() != mode
                 || b.state.wrap() != wrap
                 || b.state
@@ -515,7 +497,6 @@ pub(super) fn build(
             (files, at)
         });
         let contents = edit.text.clone();
-        let (start, end) = edit.range();
         let (session, path) = (sid.clone(), path.to_owned());
         app.later(Box::new(move |app, tx| {
             let b = app.kernel.slots.get_or_default(&BUFFER);
@@ -551,17 +532,8 @@ pub(super) fn build(
             if let Some(caret) = pending
                 && b.place(caret.line, caret.start, caret.end, tx.mods())
             {
-                b.reveal = reveal;
                 tx.clear_text_selection();
                 tx.focus_when_shown(INPUT, false);
-            } else if b.reveal != reveal {
-                b.reveal = reveal;
-                b.hunk = None;
-                b.search_selection = Some((start..end, line_starts(&contents)));
-                b.state.invalidate_highlights();
-                let line = 1 + contents[..start].matches('\n').count() as u32;
-                b.state
-                    .scroll_to_line(b.active, LineRef::new(Side::New, line), tx);
             } else if navigating {
                 b.state.scroll_to_file(b.active, tx);
             }
@@ -636,6 +608,7 @@ pub(super) fn build(
         |app: &mut App| &mut app.kernel.slots.get_mut(&BUFFER).state,
     )
     .key(VIEW)
+    .on_visible_file(|app, _| app.plugins.asked.set(true))
     .focusable(true)
     .look(diff_look(&p, &k))
     .syntax_theme(

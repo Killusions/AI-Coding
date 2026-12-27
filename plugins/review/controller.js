@@ -332,7 +332,7 @@ exports.create = function (env, panel) {
             return;
         }
         env.editor.SetText(read.text);
-        env.search.open("closed", false);
+        if (previous.sid !== s.id || previous.source !== source) { env.search.open("closed", false); }
         env.edit = { phase: "editing", sid: s.id, file, path, original: read.text, text: read.text, old,
             source, bufferId: env.System.RandomId() };
         refresh();
@@ -438,7 +438,7 @@ exports.create = function (env, panel) {
         return ui.iconButton({ key: "review-open", size: "small", variant: "ghost-muted", icon: "arrow-up-right",
             label, help: label, onPress: () => env.Workspace.OpenIn(app.id, path) });
     }
-    function actions(sid) {
+    function actions(sid, visible) {
         const state = env.edit;
         const s = env.Sessions.Get(sid);
         if (!s || !env.Server.IsLocal()) {
@@ -447,10 +447,9 @@ exports.create = function (env, panel) {
         const buttons = [];
         const quiet = { size: "small", variant: "ghost-muted" };
         if (state.sid === sid && state.phase === "editing") {
-            buttons.push(ui.text(state.path, { key: "review-edit-path", shrink: true, noWrap: true, fadeOut: true }));
             buttons.push(ui.button({ ...quiet, key: "review-find", text: "Find & replace", onPress: () => env.search.open("find") }));
             buttons.push(ui.button({ ...quiet, key: "review-jump", text: "Go to line", onPress: () => env.search.open("line") }));
-            const open = openButton(state.path);
+            const open = openButton(visible || state.path);
             if (open) { buttons.push(open); }
         }
         return buttons.length ? ui.row({ gap: 4, px: 8, py: 4, align: "center" }, buttons) : null;
@@ -496,5 +495,9 @@ exports.create = function (env, panel) {
             }
         });
     }
-    return { route, changed, choose, actions, baseButton, editCurrent, tools };
+    function canReplace(state) {
+        return env.edit === state && state.phase === "editing" && !writing.size && !drafts.size
+            && env.editor.Text() === state.original && env.Server.IsLocal() && env.Server.CanWrite();
+    }
+    return { route, changed, choose, actions, baseButton, editCurrent, tools, canReplace };
 };

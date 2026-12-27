@@ -257,49 +257,6 @@ function counts(added, removed) {
     return ui.row({ key: "stats", gap: 8, align: "center", shrink: false }, parts);
 }
 
-// Pre-blends `icon-base` at 35% alpha for disabled arrows instead of promoting the button row
-// into an offscreen opacity layer.
-function disabledArrowColor(env, themeKey) {
-    if (env._disabledArrowKey === themeKey && env._disabledArrowHex) {
-        return env._disabledArrowHex;
-    }
-    const raw = String(env.Theme.Resolve("icon-base") || "");
-    const hex = raw.startsWith("#") ? raw.slice(1) : raw;
-    if (hex.length >= 6) {
-        const baseA = hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) : 255;
-        const a = Math.max(0, Math.min(255, Math.round((Number.isFinite(baseA) ? baseA : 255) * 0.35)));
-        const h = a.toString(16).padStart(2, "0");
-        env._disabledArrowKey = themeKey;
-        env._disabledArrowHex = `#${hex.slice(0, 6)}${h}`;
-        return env._disabledArrowHex;
-    }
-    return "icon-weaker";
-}
-
-// A file arrow: 36 × 28, 6 round, its 16 pt arrow; quiet and inert without changes.
-function arrow(env, view, key, icon, help, go, themeKey) {
-    const props = {
-        key,
-        w: 36,
-        h: 28,
-        radius: 6,
-        center: true,
-        shrink: false,
-        role: "button",
-        label: help,
-        help,
-        hoverTransition: "instant",
-        disabled: go == null,
-    };
-    if (go) {
-        props.hover = "surface-hover";
-        props.onPress = () => {
-            go();
-        };
-    }
-    return ui.row(props, [ui.icon(icon, { size: 16, color: go ? "icon-base" : disabledArrowColor(env, themeKey) })]);
-}
-
 // Desktop's empty Review (`SessionReviewEmptyChangesV2`): the review icon, "No file changes yet"
 // and "Project changes will appear here", 160 above the foot.
 function emptyChanges(env) {
@@ -515,7 +472,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
     const base = env.controller.baseButton(sid);
-    const minSingleRowW = (opened ? 20 : 178) + 252 + (order.length > 1 ? 72 : 0) + (base ? 164 : 0);
+    const minSingleRowW = (opened ? 20 : 178) + 252 + (base ? 164 : 0);
     const stacked = mainWidth > 0 && mainWidth < minSingleRowW;
     let shutMeta = "";
     if (!opened) {
@@ -557,22 +514,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                     start.push(metaRow);
                 }
             }
-            function step(by) {
-                if (order.length === 0) {
-                    return null;
-                }
-                return () => {
-                    const at = index === -1 ? 0 : index;
-                    const next = (((at + by) % order.length) + order.length) % order.length;
-                    panel.focus(env, sid, order[next]);
-                };
-            }
             if (opened && base) {
                 start.push(base);
-            }
-            if (order.length > 1) {
-                start.push(arrow(env, view, "review-prev-file", "review-arrow-left", env.I18n.T("ui.sessionReviewV2.previousFile"), step(-1), themeKey));
-                start.push(arrow(env, view, "review-next-file", "review-arrow-right", env.I18n.T("ui.sessionReviewV2.nextFile"), step(1), themeKey));
             }
             const segments = env.controller.tools(sid, openPath);
             segments.push(
@@ -707,6 +650,7 @@ panel.wide = function (env, view, props) {
     const cur = panel.cachedTree(env, sid);
     const order = commit ? doc.Files().map((f) => f.path) : cur.order;
     const active = doc.Active();
+    const visible = !commit && env.edit.sid === sid ? doc.VisiblePath() || active : active;
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
@@ -720,8 +664,8 @@ panel.wide = function (env, view, props) {
     if (hasRows || commit || env.edit.source !== doc.Source()) {
         env.controller.editCurrent(sid, path, commit ? "commit" : doc.Source(), cur.kinds[path]);
     }
-    const actions = env.controller.actions(sid);
-    main.push(toolbar(env, view, sid, doc, order, active, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth, actions ? undefined : path));
+    const actions = env.controller.actions(sid, visible);
+    main.push(toolbar(env, view, sid, doc, order, visible, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth, actions ? undefined : path));
     if (actions) {
         main.push(actions);
     }
@@ -753,7 +697,7 @@ panel.wide = function (env, view, props) {
         return ui.col({ w: "full", h: "full" }, main);
     }
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur.marks, visible, cur.treeVersion, bar.side, compact) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
@@ -761,7 +705,7 @@ panel.wide = function (env, view, props) {
 function currentEditor(env) {
     return ui.field({ editor: env.editor, key: "current-file", codePath: env.edit.path, label: `Edit ${env.edit.path}`, multiline: true, mono: true,
         diffEditId: env.edit.bufferId, diffOriginal: env.edit.old, diffWrap: env.style.Get().wrap !== false, diffSplit: env.style.Get().diffStyle === "split",
-        diffSessionId: env.edit.sid, diffCombined: true, diffExpand: env.expand.Get().expandMode === "expand", diffReveal: env.edit.reveal || 0,
+        diffSessionId: env.edit.sid, diffCombined: true, diffExpand: env.expand.Get().expandMode === "expand",
         lineNumbers: true, keys: ["Mod+S", "Mod+F", "Mod+Alt+F", "Ctrl+G"], grow: 1, minW: 0, minH: 0 });
 }
 
