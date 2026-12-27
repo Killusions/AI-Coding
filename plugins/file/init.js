@@ -160,7 +160,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const search = require("./search").register(ctx, { Sessions, Workspace, Layout, editor: env.editor });
     ctx.AddCommand({
         id: "search", title: "Search files", group: I18n.T("command.category.view"),
-        section: "session", requiresSession: true, run: () => search(),
+        section: "session", bind: "mod+shift+h", editable: true, requiresSession: true, run: () => search(),
     });
     const hasSession = (sid) => Boolean(sid) && Sessions.Get(sid) != null;
     ctx.AddMenuItem({
@@ -178,6 +178,7 @@ module.exports = plugin.defineWindow((ctx) => {
         id: "search",
         title: "Search files",
         icon: "magnifying-glass",
+        keybind: "file.search",
         order: 31,
         when: hasSession,
         run: (sid) => search(sid),

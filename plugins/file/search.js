@@ -101,7 +101,11 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     query.KeyPressed.Connect(() => move(-1));
     replacement.Submitted.Connect(() => replace(false));
     const button = (key, text, onPress, disabled = false, help = text) => ui.button({
-        key: `files-${key}`, text, help, size: "small", variant: key === "find" ? "primary" : "ghost-muted", disabled: busy() || disabled, onPress,
+        key: `files-${key}`, text, help, size: "small", variant: key === "find" ? "neutral" : "ghost-muted", disabled: busy() || disabled, onPress,
+    });
+    const step = (delta, label, disabled) => ui.iconButton({
+        key: delta < 0 ? "files-prev" : "files-next", icon: delta < 0 ? "arrow-left" : "arrow-right",
+        label, help: label, size: "small", variant: "ghost-muted", disabled: busy() || disabled, onPress: () => move(delta),
     });
     const toggle = (key, label, text) => {
         const props = {
@@ -123,12 +127,12 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
             const visible = state.request?.id === props.sessionId && state.request.directory === props.directory && current(state.request);
             const hits = visible && state.hits || [];
             const locked = !hits.length || !Server.CanWrite();
-            const row = { w: "full", align: "center", gap: 4, wrap: true };
-            const field = { grow: 1, minW: 90, size: "small", readOnly: state.phase === "writing" };
+            const row = { w: "full", align: "center", gap: 4 };
+            const bar = { ...row, h: 36, pl: 10, pr: 6 };
+            const field = { variant: "bare", grow: 1, minW: 0, ml: 4, readOnly: state.phase === "writing" };
             const rows = [];
             const matchFill = ui.hex(view.dark ? "#574622" : "#ffebac");
             const matchInk = ui.hex(view.dark ? "#ffe198" : "#654400");
-            const selectedFill = ui.hex(view.dark ? "#222f45" : "#e6efff");
             const page = Math.floor((state.selected || 0) / 50) * 50;
             for (let i = page; i < Math.min(page + 50, hits.length); i++) {
                 const hit = hits[i];
@@ -144,7 +148,7 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
                 }
                 const snippet = { mono: true, size: 12, lineHeight: 18, noWrap: true, fadeOut: true };
                 rows.push(ui.row({ key: `files-result-${i}`, w: "full", px: 6, py: 5, radius: 5, align: "center", role: "button", label,
-                    fill: i === state.selected ? selectedFill : undefined,
+                    fill: i === state.selected ? "surface-selected" : undefined,
                     onPress() {
                         if (busy() || state.hits !== hits || !current(state.request)) { return; }
                         return reveal(i);
@@ -162,18 +166,25 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
                 : state.phase === "error" ? state.note : visible ? [state.note, hits.length ? `${state.selected + 1} / ${hits.length}` : "No matches",
                     state.truncated && "First 500 only · refine search to replace all", state.skipped && `${state.skipped} large or unreadable files skipped`].filter(Boolean).join(" · ")
                     : undefined;
-            return ui.col({ w: "full", h: "full", pad: 8, gap: 6 }, [
-                ui.row(row, [ui.field({ ...field, key: "files-query", editor: query, label: "Find", placeholder: "Find", keys: ["Shift+Enter"] }),
-                    toggle("sensitive", "Match case", "Aa"), toggle("regex", "Use regular expression", ".*"),
-                    button("prev", "↑", () => move(-1), !hits.length, "Previous match (Shift+Enter)"),
-                    button("next", "↓", () => move(1), !hits.length, "Next match (Enter)"),
-                    button("find", "Search", () => find(), !query.Text(), "Search workspace (Enter)")]),
-                ui.row(row, [ui.field({ ...field, key: "files-replacement", editor: replacement, label: "Replace", placeholder: "Replace" }),
-                    toggle("ignored", "Include ignored files"),
-                    button("replace", "Replace", () => replace(false), locked, "Replace selected match (Enter)"),
-                    button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated, "Replace all matches")]),
-                ...(status ? [ui.text(status, { size: 12, color: state.phase === "error" ? "status-danger" : "text-muted", wrap: true }),
-                    ui.divider({ color: "border-base" })] : []),
+            return ui.col({ w: "full", h: "full", pad: 10, gap: 6 }, [
+                ui.col({ w: "full", radius: 8, border: "border-weak", borderWidth: 1, fill: "surface-1" }, [
+                    ui.row(bar, [
+                        ui.icon("magnifying-glass", { size: 14, color: "icon-weak" }),
+                        ui.field({ ...field, key: "files-query", editor: query, label: "Find", placeholder: "Find in files", keys: ["Shift+Enter"] }),
+                        toggle("sensitive", "Match case", "Aa"), toggle("regex", "Use regular expression", ".*"),
+                        step(-1, "Previous match (Shift+Enter)", !hits.length), step(1, "Next match (Enter)", !hits.length),
+                        button("find", "Search", () => find(), !query.Text(), "Search workspace (Enter)"),
+                    ]),
+                    ui.divider({ color: "border-weak" }),
+                    ui.row(bar, [
+                        ui.icon("edit", { size: 14, color: "icon-weak" }),
+                        ui.field({ ...field, key: "files-replacement", editor: replacement, label: "Replace", placeholder: "Replace with" }),
+                        toggle("ignored", "Include ignored files"),
+                        button("replace", "Replace", () => replace(false), locked, "Replace selected match (Enter)"),
+                        button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated, "Replace all matches"),
+                    ]),
+                ]),
+                ...(status ? [ui.text(status, { role: "status", px: 6, size: 12, color: state.phase === "error" ? "status-danger" : "text-muted", wrap: true })] : []),
                 ui.col({ key: `files-hits-${page}`, w: "full", grow: 1, minH: 0, scrollY: true }, rows),
                 ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => show({ ...state, selected: page - 50 }), !page),
                     button("more", "Next 50", () => show({ ...state, selected: page + 50 }), page + 50 >= hits.length)])] : []),
@@ -182,8 +193,9 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     });
     return (sid = Sessions.Routed()?.id) => {
         if (sid) {
-            Layout.OpenPanel("search", { sessionId: sid });
+            Layout.OpenPanel("search", { sessionId: sid, pane: "side", mode: "open" });
             query.Focus();
+            query.SetSelectionUtf16(0, query.Text().length);
         }
     };
 };
