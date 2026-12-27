@@ -1,8 +1,116 @@
 import AppKit
 import ApplicationServices
+import ScreenCaptureKit
+
+func accessibilityWorks() -> Bool {
+    guard AXIsProcessTrusted() else { return false }
+    let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+    let target = AXUIElementCreateApplication(finder?.processIdentifier ?? getppid())
+    AXUIElementSetMessagingTimeout(target, 1)
+    var role: CFTypeRef?
+    return AXUIElementCopyAttributeValue(target, kAXRoleAttribute as CFString, &role) == .success
+        && role as? String == kAXApplicationRole
+}
+
+// Sample a single small frame in memory. A permission flag alone can survive an ad hoc update.
+final class FrameProbe: NSObject, SCStreamOutput {
+    let result = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let image = sample.imageBuffer,
+              CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(image) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(image)
+        let first = base.load(as: UInt32.self) & 0x00ffffff
+        for y in 0..<CVPixelBufferGetHeight(image) {
+            for x in 0..<CVPixelBufferGetWidth(image) {
+                if base.load(fromByteOffset: y * stride + x * 4, as: UInt32.self) & 0x00ffffff != first {
+                    result.continuation.yield(true)
+                    result.continuation.finish()
+                    return
+                }
+            }
+        }
+    }
+}
+
+func screenWorks() async -> Bool {
+    guard CGPreflightScreenCaptureAccess() else { return false }
+    do {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { return false }
+        let config = SCStreamConfiguration()
+        config.width = 96
+        config.height = 54
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = false
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let stream = SCStream(filter: filter, configuration: config, delegate: nil)
+        let probe = FrameProbe()
+        try stream.addStreamOutput(probe, type: .screen, sampleHandlerQueue: .global())
+        try await stream.startCapture()
+        let timeout = probe.result.continuation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { timeout.finish() }
+        let visible = await probe.result.stream.first { $0 } == true
+        try? await stream.stopCapture()
+        return visible
+    } catch {
+        return false
+    }
+}
+
+func repairPermissions(accessibility: Bool, screen: Bool) {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let alert = NSAlert()
+    if let bundle = NSRunningApplication(processIdentifier: getppid())?.bundleURL {
+        alert.icon = NSWorkspace.shared.icon(forFile: bundle.path)
+    }
+    let missing = [accessibility ? nil : "Accessibility", screen ? nil : "Screen & System Audio Recording"].compactMap { $0 }
+    alert.messageText = "Restore Computer Use permissions"
+    alert.informativeText = """
+    AI Coding couldn’t verify \(missing.joined(separator: " and ")).
+
+    In System Settings → Privacy & Security, open each listed permission. Select AI Coding (Beta) and click − to remove it, even if it’s already enabled. Then click +, add AI Coding (Beta) from your Applications folder again and turn it on.
+
+    Repeat for each listed permission, then quit and reopen AI Coding (Beta).
+    """
+    alert.addButton(withTitle: "Open System Settings")
+    alert.addButton(withTitle: "Later")
+    app.activate(ignoringOtherApps: true)
+    let pane = accessibility ? "ScreenCapture" : "Accessibility"
+    if alert.runModal() == .alertFirstButtonReturn,
+       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+        NSWorkspace.shared.open(url)
+    }
+}
 
 // Like the embedded driver, this direct child inherits the desktop app's TCC identity.
 if let mode = CommandLine.arguments.dropFirst().first {
+    if mode == "--startup" || mode == "--probe" {
+        let parent = getppid()
+        let timeout = DispatchWorkItem { exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+        Task { @MainActor in
+            var accessibility = accessibilityWorks()
+            var screen = await screenWorks()
+            if !accessibility || !screen {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !accessibility { accessibility = accessibilityWorks() }
+                if !screen { screen = await screenWorks() }
+            }
+            timeout.cancel()
+            if mode == "--probe" {
+                print(accessibility, screen)
+            } else if getppid() == parent && (!accessibility || !screen) {
+                repairPermissions(accessibility: accessibility, screen: screen)
+            }
+            exit(0)
+        }
+        NSApplication.shared.run()
+        exit(0)
+    }
     guard mode == "--status" || mode == "--grant" else { exit(1) }
     if mode == "--grant" {
         let pane: String?

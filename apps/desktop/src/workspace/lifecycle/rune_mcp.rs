@@ -11,7 +11,7 @@
 
 mod split;
 #[cfg(target_os = "macos")]
-pub(crate) use split::computer_use::revoke_thread;
+pub(crate) use split::computer_use::{check_startup, revoke_thread};
 
 #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
 pub use opencode_feature_workspace_tools::rune_mcp::*;

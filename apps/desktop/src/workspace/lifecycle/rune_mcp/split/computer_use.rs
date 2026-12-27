@@ -59,6 +59,23 @@ pub(crate) fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)
 }
 
+pub(crate) fn check_startup(enabled: bool) {
+    static STARTUP: std::sync::Once = std::sync::Once::new();
+    STARTUP.call_once(|| {
+        if !enabled {
+            return;
+        }
+        std::thread::spawn(|| {
+            if let Ok(exe) = std::env::current_exe()
+                && let Some(contents) = exe.parent().and_then(|dir| dir.parent())
+                && let Err(err) = Command::new(contents.join("Helpers/computer-use-approval")).arg("--startup").status()
+            {
+                eprintln!("Computer Use startup check failed: {err}");
+            }
+        });
+    });
+}
+
 pub(crate) fn configure(enabled: bool) {
     let enabled = enabled && BUNDLE.is_some();
     if enabled == ENABLED.load(Ordering::Acquire) {

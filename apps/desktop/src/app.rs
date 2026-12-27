@@ -405,6 +405,10 @@ impl App {
     pub(crate) fn load_fixture(&mut self, _src: &str) {}
     pub(crate) fn load_live(&mut self, server: Server, fallback_fixture: bool) -> bool {
         *self.settings = appearance::load_cached_settings();
+        #[cfg(target_os = "macos")]
+        if attended() {
+            crate::rune_mcp::check_startup(self.settings.computer_use);
+        }
         crate::background_notice::sync_keep_running(self.settings.keep_service_running);
         let setting_changed = servers::sync_local_server_disabled(self.settings.disable_local_server, attended());
         appearance::reconcile_settings_renderer(&mut self.settings, attended());
