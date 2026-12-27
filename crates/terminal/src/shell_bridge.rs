@@ -101,7 +101,6 @@ impl Shell {
         frame: vt::IntegrationEvent,
         model: &mut TerminalModel,
         events: &mut Vec<VtEvent>,
-        cols: usize,
     ) {
         let Ok(bytes) = BASE64_URL_SAFE_NO_PAD.decode(frame.payload) else {
             return;
@@ -178,15 +177,16 @@ impl Shell {
                         *menu = Menu::Closed;
                         *cursor = at;
                         line.clone_into(text);
-                        *ghost = None;
-                        if !line.is_empty() && !line.contains(['\n', '\r']) && at == line.chars().count()
-                            && editor.selection(line).is_none() && data["keymap"] != "vicmd"
-                        {
-                            let candidate = self.history.suggestion(line).or_else(|| data["suggestion"].as_str());
-                            *ghost = candidate.filter(|s| s.starts_with(line) && s.len() > line.len()
-                                && !s.chars().any(char::is_control) && s.chars().count() < cols).map(str::to_owned);
-                        }
                     }
+                    *ghost = if !line.is_empty() && !line.contains(['\n', '\r']) && at == line.chars().count()
+                        && editor.selection(line).is_none() && data["keymap"] != "vicmd"
+                    {
+                        [data["suggestion"].as_str(), self.history.suggestion(line)].into_iter().flatten()
+                            .find(|s| s.starts_with(line) && s.len() > line.len() && !s.chars().any(char::is_control))
+                            .map(str::to_owned)
+                    } else {
+                        None
+                    };
                 }
             }
             "completions" => {

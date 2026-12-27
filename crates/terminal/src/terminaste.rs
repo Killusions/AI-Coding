@@ -90,7 +90,7 @@ impl VtCore {
                         self.events.push(VtEvent::Bell);
                     }
                     vt::TerminalEvent::Integration(frame) => {
-                        self.shell.receive(frame, &mut self.model, &mut self.events, self.size.0.into());
+                        self.shell.receive(frame, &mut self.model, &mut self.events);
                     }
                     _ => {}
                 }
