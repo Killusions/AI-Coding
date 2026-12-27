@@ -58,6 +58,9 @@ module.exports = plugin.defineWindow((ctx) => {
         list(sid, open) {
             return panel.tabs(env, sid, open);
         },
+        onClose(props) {
+            env.editor.close(props, panel.path(props.instance || panel.OPEN));
+        },
         mobile: { title: I18n.T("mobile.title"), order: 20, kind: "menu", icon: "folder" },
         render(view, props) {
             if (props.placement === "mobile") {

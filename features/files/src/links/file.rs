@@ -134,7 +134,7 @@ pub(crate) fn open_workspace_directory(host: &mut dyn FilesHost, sid: &str, rel_
     if !to_fetch.is_empty() && let Some((srv, directory)) = ops::live_server_and_dir(host, sid) {
         ops::spawn_dir_batch(host, srv, sid.to_owned(), directory, to_fetch, false, 0);
     }
-    host.open_side_tab(sid, data::OPEN_TAB_KEY, true, false, false, tx);
+    host.open_side_tab(sid, data::OPEN_TAB_KEY, false, false, tx);
     host.set_file_filter("", false);
 }
 

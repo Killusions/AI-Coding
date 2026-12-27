@@ -383,24 +383,20 @@ pub trait FilesHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn all_open_file_tabs(&self) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// A file tab is about to open in `sid` from `origin`, before the Open file launcher (if
-    /// it shows) gives way to it.
+    /// A file tab is about to open in `sid` from `origin`.
     fn file_tab_opening(&mut self, sid: &str, origin: crate::ops::OpenOrigin) {
         let _ = (sid, origin);
     }
-    /// Opens `tab_key` in session `sid`'s side pane. When `remove_open_tab` is true, drops the
-    /// transient `file:open` placeholder tab first; when `steal_focus` is false, preserves
-    /// composer and side-panel focus.
+    /// Opens `tab_key` in session `sid`'s side pane, optionally preserving focus.
     fn open_side_tab(
         &mut self,
         sid: &str,
         tab_key: &str,
         preview: bool,
         steal_focus: bool,
-        remove_open_tab: bool,
         tx: &mut Tx,
     ) {
-        let _ = (sid, tab_key, preview, steal_focus, remove_open_tab, tx);
+        let _ = (sid, tab_key, preview, steal_focus, tx);
     }
     /// Closes side tab `tab_key` in the active session's panel strip.
     fn close_side_tab(&mut self, tab_key: &str, tx: &mut Tx) {

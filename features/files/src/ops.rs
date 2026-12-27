@@ -677,10 +677,9 @@ fn open_workspace_file_in_viewer(
         }
     }
     // Last, after `scroll_to_lines`'s `tx.instant()`: a side region this opens flies on
-    // `SIDE_SPRING` (`show_pane_tab`). Removes the transient `file:open` tab once a concrete
-    // file is picked (`file/renderer.tsx:128`).
+    // `SIDE_SPRING` (`show_pane_tab`).
     host.file_tab_opening(sid, origin);
-    host.open_side_tab(sid, &file_tab_key(path), preview, steal_focus, true, tx);
+    host.open_side_tab(sid, &file_tab_key(path), preview, steal_focus, tx);
     // Preview-tab replacement in `features/panels` overwrites the slot without firing
     // `on_side_tab_closing`, so drop displaced file buffers and server watches immediately.
     prune_closed_tabs(host, sid, Some(path));

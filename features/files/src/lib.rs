@@ -349,7 +349,7 @@ impl SessionFiles {
             && !(markdown::is_markdown(path) && markdown::shows_rendered(self, path))
     }
 
-    pub(crate) fn previewable(&self, path: &str) -> bool {
+    pub fn previewable(&self, path: &str) -> bool {
         self.docs.get(path).is_some_and(|d| {
             d.content().is_text()
                 && (markdown::is_markdown(path)

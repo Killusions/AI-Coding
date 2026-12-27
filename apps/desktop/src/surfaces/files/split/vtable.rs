@@ -117,11 +117,13 @@ pub(crate) struct WorkspaceCodeModule {
     pub(crate) files_tree_can_request: fn(&App, &str, Option<&str>, Option<&str>) -> bool,
     pub(crate) files_doc_missing: fn(&App, &str, &str) -> bool,
     pub(crate) files_doc_binary: fn(&App, &str, &str) -> bool,
+    pub(crate) files_preview_mode: fn(&App, &str, &str) -> Option<bool>,
+    pub(crate) show_file_preview: fn(&mut App, &str, &str, &mut Tx),
     pub(crate) files_version: fn(&App, &str) -> u64,
     pub(crate) files_missing_version: fn(&App, &str, &str) -> Option<(bool, bool)>,
     pub(crate) files_tree_version: fn(&App, &str) -> u64,
     pub(crate) files_doc_version: fn(&App, &str, &str) -> u64,
-    pub(crate) files_view: fn(&App, &Pal, &str, &str, bool) -> El,
+    pub(crate) files_view: fn(&App, &Pal, &str, &str, bool, bool) -> El,
     pub(crate) diff_has_read_scope: fn(&App, &str, ChangeMode, bool) -> bool,
     pub(crate) diff_totals: fn(&App, &str) -> (usize, u32, u32),
     pub(crate) diff_files: fn(&App, &str) -> Vec<opencode_plugin_spec::DiffFile>,
@@ -305,6 +307,11 @@ pub(super) fn build() -> WorkspaceCodeModule {
         files_tree_can_request: pfiles::tree_can_request_impl,
         files_doc_missing: pfiles::doc_missing_impl,
         files_doc_binary: pfiles::doc_binary_impl,
+        files_preview_mode: |s, sid, path| {
+            let ws = s.kernel.slots.get(&crate::files::FILES).sessions.get(sid)?;
+            ws.previewable(path).then(|| files_feat::markdown::shows_rendered(ws, path))
+        },
+        show_file_preview: |s, sid, path, tx| files_feat::markdown::toggle_rendered(s, sid, path, tx),
         files_version: pfiles::version_impl,
         files_missing_version: pfiles::missing_version_impl,
         files_tree_version: pfiles::tree_version_impl,

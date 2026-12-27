@@ -413,7 +413,7 @@ pub fn open_file_picker(host: &mut dyn FilesHost, query: &str, tx: &mut Tx) {
         ws.highlighted_filter_path = None;
         ws.narrow = ws.narrow.step(crate::narrow::NarrowFilesEvent::AllFiles);
     }
-    host.open_side_tab(&sid, super::data::OPEN_TAB_KEY, true, true, false, tx);
+    host.open_side_tab(&sid, super::data::OPEN_TAB_KEY, false, true, tx);
     host.set_file_filter(query, true);
     crate::ops::request_file_search(host, &sid, query);
 }

@@ -20,6 +20,7 @@ use crate::App;
 /// `plugins/file/init.js`).
 const PLUGIN: &str = "file";
 const FILTER_EDITOR: usize = 0;
+mod preview;
 
 fn blur_for_filter(app: &mut App) {
     app.composer.focused = false;
@@ -443,6 +444,7 @@ fn document(ctx: &mut HostCtx<'_>, sid: &str, path: &str, tab_scoped: bool) -> V
     set_str_field(ctx, obj, "sessionId", sid);
     if tab_scoped {
         set_str_field(ctx, obj, "tabScoped", "1");
+        preview::bind(ctx, obj, sid, path);
     }
 
     let (s_ver, p_ver) = (sid.to_owned(), path.to_owned());
@@ -462,13 +464,7 @@ fn document(ctx: &mut HostCtx<'_>, sid: &str, path: &str, tab_scoped: bool) -> V
         Ok(Val::bool(missing))
     });
 
-    let (s_bin, p_bin) = (sid.to_owned(), path.to_owned());
-    method(ctx, obj, "Binary", move |_, _| {
-        let binary = read_doc(&s_bin, &p_bin, "CodeDocument.Binary", |app, sid, path| {
-            crate::files::split::ready_module(app).is_some_and(|m| (m.files_doc_binary)(app, sid, path))
-        })?;
-        Ok(Val::bool(binary))
-    });
+    preview::bind_binary(ctx, obj, sid, path);
 
     let (s_rel, p_rel) = (sid.to_owned(), path.to_owned());
     method(ctx, obj, "Reload", move |_, _| {
@@ -749,13 +745,14 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         }
         crate::files::split::request_load_from_render(app, false);
         Ok(crate::files::split::render_lazy(app, &pal, &key, "Files", false, |m| {
-            (m.files_view)(app, &pal, &sid, &path, tab_scoped)
+            let toolbar = !tab_scoped || handle_field(a, "doc", "inlinePreview").is_none();
+            (m.files_view)(app, &pal, &sid, &path, tab_scoped, toolbar)
         }))
     })
     .ok_or_else(|| "ui.codeView draws only in a render".to_owned())?
 }
 
-pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, sid: &str, path: &str, tab_scoped: bool) -> El {
+pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, sid: &str, path: &str, tab_scoped: bool, toolbar: bool) -> El {
     let closing = is_closing_file_tab(app, sid, path, tab_scoped);
     let files = app.kernel.slots.get(&crate::files::FILES);
     let ws_opt = matching_session(app, files, sid);
@@ -769,7 +766,7 @@ pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, sid: &str, path: &
     let notes: std::rc::Rc<dyn crate::code_view::notes::LineNotes<App>> =
         crate::line_comments::host::Notes::new(server, sid, crate::line_comments::Surface::Files);
     col().key(format!("file-doc-{sid}-{path}")).w_full().grow(1.0).min_h(0.0).child(
-        crate::files::viewer::code_area(app, pal, sid, ws, path, true, Some(notes)),
+        crate::files::viewer::code_area(app, pal, sid, ws, path, toolbar, Some(notes)),
     )
 }
 

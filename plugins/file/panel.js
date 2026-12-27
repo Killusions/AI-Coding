@@ -27,7 +27,7 @@ function basename(path) {
     return match ? match[1] : path;
 }
 
-// The open tabs: the launcher (transient, not draggable) and one per file, named for it or as
+// The open tabs: the launcher and one per file, named for it or as
 // not found; a gone selection falls back to a file tab.
 panel.tabs = function (env, sid, open) {
     const out = [];
@@ -38,7 +38,6 @@ panel.tabs = function (env, sid, open) {
                 instance: id,
                 title: env.I18n.T("command.open"),
                 icon: "file-tree",
-                transient: true,
                 draggable: false,
             });
         } else if (path) {
@@ -58,9 +57,8 @@ panel.tabs = function (env, sid, open) {
     return out;
 };
 
-// Opens `path` in a kept tab (or browser preview for HTML files), in place of the launcher.
+// Keep the launcher and its filter available for the next file.
 panel.open = function (env, sid, path) {
-    env.Layout.ClosePanel("main", { sessionId: sid, instance: panel.OPEN });
     env.Workspace.OpenFile(sid, path, { preview: false });
 };
 

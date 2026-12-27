@@ -56,36 +56,54 @@ exports.create = (ctx, workspace, sessions, refresh) => {
         return session?.id === state.session && session.directory === state.directory;
     };
 
-    async function open(props, path, doc, hit) {
-        if (current.phase === "saving" || current.phase === "conflict") {
-            toast.Info("Finish editing the previous file first");
+    const matches = (props, path) => current.session === props.sessionId && current.directory === props.directory && current.path === path;
+    function open(props, path, doc, hit) {
+        if (matches(props, path)) {
+            if (current.phase === "loading" && hit) { current.hit = hit; }
+            if (hit && ["editing", "preview"].includes(current.phase)) {
+                current.phase = "editing";
+                select(hit.start, hit.stop);
+                editor.Focus();
+            }
             return;
         }
-        const state = { phase: "loading", session: props.sessionId, directory: props.directory, path, doc };
+        if (current.phase === "saving" || current.phase === "conflict") { return; }
+        const state = { phase: "loading", session: props.sessionId, directory: props.directory, path, doc, hit };
         find = { phase: "closed" };
         current = state;
-        refresh();
-        const read = await workspace.ReadFileAsync(path);
+        task.spawn(() => load(state));
+    }
+    async function load(state) {
+        if (current !== state) { return; }
+        if (!isRouted(state) || !writable()) {
+            current = { phase: "closed" };
+            return;
+        }
+        const read = await workspace.ReadFileAsync(state.path);
         if (current !== state) {
             return;
         }
-        if (!isRouted(state) || !writable() || typeof read.text !== "string"
-            || read.text.length > 1048576 || /[\x00\ufffd]/.test(read.text)) {
+        if (!isRouted(state) || !writable()) {
             current = { phase: "closed" };
+            return;
+        }
+        if (typeof read.text !== "string"
+            || read.text.length > 1048576 || /[\x00\ufffd]/.test(read.text)) {
+            current = { phase: "viewer", session: state.session, directory: state.directory, path: state.path };
             refresh();
-            toast.Error("Cannot edit file", read.error || "Select a local text file up to 1 MiB");
             return;
         }
         editor.SetText(read.text);
         state.original = read.text;
         state.phase = "editing";
+        const hit = state.hit;
         select(hit?.start || 0, hit?.stop || 0);
-        editor.Focus();
+        if (hit) { editor.Focus(); }
     }
 
     editor.Changed.Connect(async () => {
         const state = current;
-        if (!["editing", "conflict"].includes(state.phase) || editor.Text() === state.original) {
+        if (state.phase !== "editing" || editor.Text() === state.original) {
             return;
         }
         state.phase = "saving";
@@ -118,28 +136,38 @@ exports.create = (ctx, workspace, sessions, refresh) => {
     });
 
     function render(props, path, doc) {
-        const same = current.session === props.sessionId && current.directory === props.directory && current.path === path;
-        const editing = same && current.phase !== "loading";
-        if (!editing && (!writable() || doc.Missing() || doc.Binary())) {
+        if (!matches(props, path) && props.active && writable() && !doc.Missing() && !doc.Binary()
+            && !/^(?:\/|[a-z]:|\w+:\/\/)/i.test(path)) {
+            open(props, path, doc);
+        }
+        if (!matches(props, path) || ["loading", "viewer"].includes(current.phase)) {
             return ui.codeView({ doc, grow: 1 });
         }
+        const preview = current.phase === "preview";
+        const conflict = current.phase === "conflict";
+        const editing = !preview;
+        if (preview) { doc.inlinePreview = "1"; }
         return ui.col({ w: "full", grow: 1, minH: 0 }, [
             ui.row({ w: "full", align: "center", px: 8, gap: 8 }, [
                 ui.text(path, { shrink: true, fadeOut: true }),
                 ui.spacer(),
                 ...(editing ? [ui.button({ key: "file-find", variant: "ghost-muted", size: "small", text: "Find", onPress: showFind })] : []),
-                ui.button({ key: "file-edit", variant: "ghost-muted", size: "small",
-                    text: editing ? current.phase === "conflict" ? "Discard local edit" : "Done" : "Edit file",
-                    disabled: same && ["loading", "saving"].includes(current.phase),
+                ...(conflict || preview || doc.CanPreview() ? [ui.button({ key: "file-edit", variant: "ghost-muted", size: "small",
+                    text: conflict ? "Discard local edit" : preview ? "Edit" : "Preview",
+                    disabled: current.phase === "saving",
                     onPress() {
-                        if (!editing) {
-                            return open(props, path, doc);
+                        if (!matches(props, path) || current.phase === "saving" || current.phase === "conflict" && !conflict) { return; }
+                        if (conflict || preview) {
+                            current = { phase: "closed" };
+                            open(props, path, doc);
+                        } else {
+                            find = { phase: "closed" };
+                            current.phase = "preview";
+                            doc.ShowPreview();
                         }
-                        current = { phase: "closed" };
-                        doc.Reload();
                         refresh();
                     },
-                }),
+                })] : []),
             ]),
             ...(editing && find.phase === "open" ? [ui.row({ w: "full", px: 8, gap: 6, align: "center" }, [
                 ui.field({ key: "file-find-input", editor: query, label: "Find", placeholder: "Find", keys: ["Escape", "Shift+Enter"], size: "small", grow: 1, minW: 0 }),
@@ -150,10 +178,16 @@ exports.create = (ctx, workspace, sessions, refresh) => {
             editing
                 ? ui.field({ key: "file-editor", editor, codePath: path, label: `Edit ${path}`, multiline: true,
                     keys: ["Mod+F"], diffReveal: reveal,
-                    mono: true, lineNumbers: true, readOnly: !writable(), grow: 1, minW: 0, minH: 0 })
+                    mono: true, lineNumbers: true, readOnly: conflict || !writable(), grow: 1, minW: 0, minH: 0 })
                 : ui.codeView({ doc, grow: 1 }),
         ]);
     }
+    render.close = (props, path) => {
+        if (matches(props, path) && current.phase !== "saving" && current.phase !== "conflict") {
+            current = { phase: "closed" };
+            find = { phase: "closed" };
+        }
+    };
     render.reveal = (props, hit) => {
         if (!writable()) { return; }
         return open(props, hit.path, workspace.OpenDocument(hit.path), hit);

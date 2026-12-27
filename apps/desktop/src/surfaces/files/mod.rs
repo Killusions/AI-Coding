@@ -441,7 +441,6 @@ impl FilesHost for App {
         tab_key: &str,
         preview: bool,
         steal_focus: bool,
-        remove_open_tab: bool,
         tx: &mut Tx,
     ) {
         if tab_key != data::OPEN_TAB_KEY
@@ -451,10 +450,6 @@ impl FilesHost for App {
             self.workspace_panes.panel_sidebar.close_narrow();
         }
         let saved_focus = (self.composer.focused, self.kernel.slots.get(&crate::panels::SIDE).focus.mode());
-        let strip = self.panel_root(sid).to_owned();
-        if remove_open_tab && let Some(st) = self.kernel.slots.get_mut(&crate::panels::SIDE).sessions.get_mut(&strip) {
-            st.tab_state.tabs.all.retain(|k| k != data::OPEN_TAB_KEY);
-        }
         self.show_pane_tab(tx, |s| {
             s.open_side_tab_for_session(sid, tab_key, Some(SessionPane::Side), preview, false);
         });
