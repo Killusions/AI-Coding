@@ -160,7 +160,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     ctx.AddPanel({
-        id: "agents", title: "Agents", order: 8, icon: "terminal",
+        id: "agents", title: "Agents", order: 8, icon: "outline-brain",
         render(view, props) {
             const parent = Sessions.Get(props.sessionId);
             if (!parent) {
@@ -169,19 +169,32 @@ module.exports = plugin.defineWindow((ctx) => {
             const list = children(parent);
             const working = list.filter((s) => s.busy).length;
             const rows = [
-                ui.text(`Agents · ${working} working`, { weight: "medium", size: 15 }),
+                ui.row({ align: "center", gap: 8 }, [
+                    ui.icon("outline-brain", { size: 18, color: "icon-strong" }),
+                    ui.text("Agents", { weight: "medium", size: 15 }),
+                    ui.spacer(),
+                    ui.text(`${working} working · ${list.length} total`, { size: 12, color: "text-muted" }),
+                ]),
             ];
             if (parent.parentId) {
                 rows.push(ui.button({ text: "Open parent thread", onPress: () => Tabs.Open({ server: parent.serverId, sessionId: parent.parentId }) }));
             }
+            if (!list.length) {
+                rows.push(ui.col({ gap: 6, py: 24, align: "center" }, [
+                    ui.text("No agents yet", { weight: "medium" }),
+                    ui.text("Delegated tasks will appear here.", { size: 12, color: "text-muted" }),
+                ]));
+            }
             for (const child of list) {
-                rows.push(ui.col({ key: child.id, gap: 6 }, [
-                    ui.divider({ color: "border-base" }),
-                    ui.text(child.title, { wrap: true, weight: "medium" }),
-                    ui.text([child.busy ? "Working" : "Idle", child.modelId, child.variant].filter(Boolean).join(" · "), { size: 12, wrap: true }),
-                    ui.row({ gap: 6 }, [
-                        ui.button({ text: "Open thread", onPress: () => Tabs.Open({ server: child.serverId, sessionId: child.id }) }),
-                        ...(child.busy ? [ui.button({ text: "Stop", onPress: () => stop(child).catch((e) => Toast.Error("Stop failed", String(e))) })] : []),
+                const model = [child.modelId, child.variant].filter(Boolean).join(" · ");
+                rows.push(ui.col({ key: child.id, gap: 6, pad: 12, radius: 8, border: "border-weak", borderWidth: 1, w: "full" }, [
+                    ui.text(child.title || "Untitled thread", { wrap: true, weight: "medium" }),
+                    ...(model ? [ui.text(model, { size: 12, color: "text-muted", wrap: true })] : []),
+                    ui.row({ gap: 6, align: "center", wrap: true }, [
+                        ui.text(child.busy ? "Working" : "Idle", { size: 12, color: child.busy ? "text-interactive" : "text-muted" }),
+                        ui.spacer(),
+                        ...(child.busy ? [ui.button({ text: "Stop", size: "small", variant: "ghost-muted", onPress: () => stop(child).catch((e) => Toast.Error("Stop failed", String(e))) })] : []),
+                        ui.button({ text: "Open thread", size: "small", onPress: () => Tabs.Open({ server: child.serverId, sessionId: child.id }) }),
                     ]),
                 ]));
             }
