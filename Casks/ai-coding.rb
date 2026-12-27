@@ -1,5 +1,5 @@
 cask "ai-coding" do
-  version "0.2.0"
+  version "0.3.0"
   sha256 :no_check
 
   url "https://github.com/Killusions/ai-coding/releases/download/v#{version}/ai-coding-macos-arm64.tar.gz"
