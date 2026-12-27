@@ -577,7 +577,7 @@ fn build_pill(
     let speaker = m.heard.map(|id| give_way(super::super::pins::speaker_mark(p, id).mr(if show_draft { 0.0 } else { mark_clear - 8.0 })));
     let draft_badge = show_draft.then(|| give_way(el().key("draft-badge").size(16.0, 16.0).center().mr(if preview_only && !has_status { 0.0 } else { 18.0 + tail_extra }).child(super::super::pins::draft_mark(p))));
     // Show on row's second line, under the title, as on Recent's rows.
-    let watch = local.then(|| links::watching(p, &m.target.id, s.now_minute_ms())).flatten();
+    let watch = local.then(|| links::watching(p, &m.target.id, s.now_minute_ms(), m.raw_mark == Some(TabItemStatus::Busy))).flatten();
     let line2 = if terminal { None } else { design.second_line(p, m.line2.project, m.line2.server.as_deref(), age.as_deref().filter(|_| watch.is_none()), meta)
         .map(|line| line.children(watch)) };
     let pill = row().w_full().h(row_h).px(8.0).gap(8.0);

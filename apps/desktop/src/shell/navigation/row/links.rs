@@ -60,7 +60,7 @@ struct Watch<'a> {
     started: i64,
 }
 
-pub(crate) fn watching(p: &Pal, id: &str, now: i64) -> Option<El> {
+pub(crate) fn watching(p: &Pal, id: &str, now: i64, working: bool) -> Option<El> {
     let raw = crate::plugin_host::stores::text("forge", "plugin.forge", "watches")?;
     if !raw.contains(id) {
         return None;
@@ -76,6 +76,7 @@ pub(crate) fn watching(p: &Pal, id: &str, now: i64) -> Option<El> {
             _ => 3,
         })?;
     let (label, ink) = match w.phase {
+        _ if working => ("Working", p.accent),
         "retrying" => ("Retrying", p.warning),
         "CI pending" | "starting" | "awaiting reviewer" | "delivering" => ("Waiting", p.muted),
         "CI approval" => ("Approval", p.warning),
@@ -109,9 +110,9 @@ pub(super) fn activity(p: &Pal, sr: &super::SessionRow, manual: bool, now: i64) 
         Status::Approval => ("Approval", p.warning, None),
         Status::Question => ("Input", p.warning, None),
         Status::Failed => ("Failed", p.danger, None),
-        Status::Working if info.running_children == 0 => {
+        Status::Working => {
             let watch = local(&info.server)
-                .then(|| watching(p, &info.id, now))
+                .then(|| watching(p, &info.id, now, true))
                 .flatten();
             ("Working", rune::Color::srgb(if p.dark { 0x5bb9ff } else { 0x006cb7 }), watch.map(|_| &EYE))
         }
@@ -119,7 +120,7 @@ pub(super) fn activity(p: &Pal, sr: &super::SessionRow, manual: bool, now: i64) 
         _ if info.running_children > 0 => ("Waiting", p.muted, Some(&CLOCK)),
         _ => {
             if local(&info.server)
-                && let Some(watch) = watching(p, &info.id, now)
+                && let Some(watch) = watching(p, &info.id, now, false)
             {
                 return Some(watch);
             }

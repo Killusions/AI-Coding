@@ -114,6 +114,7 @@ impl<'a> PinDetails<'a> {
         title: PinTitle<'_>,
         draft: Option<El>,
         mark: Option<El>,
+        working: bool,
         highlighted: bool,
         actions: Option<&PinActions<'_>>,
     ) -> El {
@@ -198,7 +199,7 @@ impl<'a> PinDetails<'a> {
             let pinned = bar.pin(None, Some(pad + (16.0 - ACTION_BTN) * 0.5), Some(ACTIONS_END), None);
             if always_show { pinned } else { pinned.group_opacity(0.0, 1.0) }
         });
-        let watch = self.local_id.and_then(|id| super::links::watching(p, id, self.now));
+        let watch = self.local_id.and_then(|id| super::links::watching(p, id, self.now, working));
         match self.design.second_line(p, self.project, self.server.as_deref(), age.as_deref().filter(|_| watch.is_none()), meta) {
             // Matches `TabNavItem` (`pinned-area.tsx:545-565`, `tab-nav.css:1-8`): 20×20 slot 4 pt from end.
             None => item

@@ -454,6 +454,11 @@ impl App {
     // Both event orders (start then delivery, or delivery then start) must
     // project the same run, including its Working age and terminal markers.
     fn start_execution(&mut self, sid: &str, started: i64) -> bool {
+        let server = self.checkout.active_untracked();
+        if crate::session_menu::preferences::hidden(server, sid) {
+            let server = server.clone();
+            crate::shell::navigation::hide::unhide(self, &server, sid);
+        }
         self.stops.active_sync.note_execution(sid, true);
         let mut changed = false;
         if let Some(idx) = self.session_index(sid) {

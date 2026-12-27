@@ -386,7 +386,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
         let pin_actions = drag_uid.as_deref().filter(|_| !ctx.actions.is_empty()).map(|uid| PinActions {
             server: &r.server, id: &r.session_id, uid, unread: d.status == Some(TabItemStatus::Unread), actions: ctx.actions, always_show: marked || ctx.hover_none, hover_none: ctx.hover_none,
         });
-        let item = details.lay_out(p, item, title, draft, mark, highlighted, pin_actions.as_ref());
+        let item = details.lay_out(p, item, title, draft, mark, d.status == Some(TabItemStatus::Busy), highlighted, pin_actions.as_ref());
         match drag_uid {
             Some(uid) => pin_drag::attach_area(item, uid, drag_offset, drag_lifted),
             None => item,
