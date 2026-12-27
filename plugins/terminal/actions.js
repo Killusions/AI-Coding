@@ -10,6 +10,7 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
     const last = Store.Value("lastAction", {});
     const name = ctx.CreateEditor("");
     const command = ctx.CreateEditor("");
+    const position = ctx.CreateEditor("");
     const project = (s) => JSON.stringify([s.serverId, s.projectId || s.directory]);
     const list = (key) => actions.Get()[key] ?? actions.Get().global ?? defaults.Get();
     const primary = (key, entries) => entries.find((a) => a.id === last.Get()[key])
@@ -56,6 +57,8 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
     }
 
     function edit(scope, item) {
+        const entries = list(scope);
+        position.SetText(String(item ? entries.findIndex(a => a.id === item.id) + 1 : entries.length + 1));
         name.SetText(item?.name || "");
         command.SetText(item?.command || "");
         Dialog.Open("action", { scope, id: item?.id });
@@ -64,6 +67,7 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
         id: "action", title: "Terminal action", size: "normal",
         render(_view, props) {
             const { scope, id } = props.data;
+            const count = list(scope).length + (id ? 0 : 1);
             const save = (remove) => {
                 const entries = list(scope).slice();
                 const index = entries.findIndex((item) => item.id === id);
@@ -74,15 +78,28 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
                     const title = name.Text().trim();
                     const script = command.Text().trim();
                     if (!title || !script) { Toast.Info("Enter a name and a command"); return; }
-                    entries[index < 0 ? entries.length : index] = {
+                    const target = Number(position.Text());
+                    if (!Number.isInteger(target) || target < 1 || target > count) {
+                        Toast.Info(`Choose a position from 1 to ${count}`);
+                        return;
+                    }
+                    const action = {
                         ...entries[index], id: id || System.RandomId(), name: title, command: script,
                     };
+                    if (index >= 0) { entries.splice(index, 1); }
+                    entries.splice(target - 1, 0, action);
                 }
                 actions.Set({ ...actions.Get(), [scope]: entries });
                 Dialog.Close();
             };
             return ui.col({ pad: 16, gap: 12, w: "full" }, [
-                ui.text(scope === "global" ? "All projects" : "This project"),
+                ui.row({ gap: 8, align: "center" }, [
+                    ui.text(scope === "global" ? "All projects" : "This project"),
+                    ui.spacer(),
+                    ui.text("Position"),
+                    ui.field({ editor: position, label: "Action position", w: 52, size: "small" }),
+                    ui.text(`of ${count}`, { color: "text-muted" }),
+                ]),
                 ui.field({ editor: name, label: "Name", placeholder: "Action name" }),
                 ui.field({ editor: command, label: "Command", placeholder: "Shell command", multiline: true, h: 104 }),
                 ui.row({ gap: 8 }, [
