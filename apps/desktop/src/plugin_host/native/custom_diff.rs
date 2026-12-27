@@ -252,8 +252,17 @@ pub(crate) fn focus_path_impl(app: &mut App, plugin: &str, id: u64, path: &str) 
     };
     if let Some(entry) = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id) {
         entry.active_path = Some(path.to_owned());
-        entry.diffs.show_only(Some(idx));
         entry.stamp += 1;
+        if plugin == "review" {
+            app.later(Box::new(move |app, tx| {
+                if let Some(entry) = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id) {
+                    entry.diffs.state.scroll_to_file(idx, tx);
+                    tx.instant();
+                }
+            }));
+        } else {
+            entry.diffs.show_only(Some(idx));
+        }
     }
 }
 

@@ -37,6 +37,7 @@ struct Buffer {
     state: DiffState,
     active: usize,
     combined: bool,
+    review_rev: Option<u64>,
     expanded: bool,
     reveal: u64,
     hunk: Option<HunkEditor>,
@@ -478,7 +479,10 @@ pub(super) fn build(
     };
     let wrap = a.flag("diffWrap");
     let current = app.kernel.slots.try_get(&BUFFER);
-    let same = current.is_some_and(|b| b.session == sid && b.id == id && b.combined == combined);
+    let review = combined.then(|| diff::session_review(app, &sid)).flatten();
+    let review_rev = review.map(|sr| sr.diffs.rev());
+    let same = current.is_some_and(|b| b.session == sid && b.id == id && b.combined == combined
+        && b.review_rev == review_rev);
     let sync = !same
         || current.is_some_and(|b| {
             b.expanded != expanded
@@ -494,13 +498,7 @@ pub(super) fn build(
     if sync {
         let id = id.to_owned();
         let setup = (!same).then(|| {
-            let mut files = if combined {
-                diff::session_review(app, &sid)
-                    .map(|sr| sr.diffs.state.files().to_vec())
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
+            let mut files = review.map(|sr| sr.diffs.files().to_vec()).unwrap_or_default();
             for file in &mut files {
                 file.strip_sources();
             }
@@ -533,6 +531,7 @@ pub(super) fn build(
                     state: DiffState::new(files),
                     active: at,
                     combined,
+                    review_rev,
                     ..Default::default()
                 };
             } else if b.id != id {
@@ -548,6 +547,7 @@ pub(super) fn build(
                 b.hunk = None;
                 b.update_file(&contents);
             }
+            let navigating = !same && combined && pending.is_none();
             if let Some(caret) = pending
                 && b.place(caret.line, caret.start, caret.end, tx.mods())
             {
@@ -562,6 +562,8 @@ pub(super) fn build(
                 let line = 1 + contents[..start].matches('\n').count() as u32;
                 b.state
                     .scroll_to_line(b.active, LineRef::new(Side::New, line), tx);
+            } else if navigating {
+                b.state.scroll_to_file(b.active, tx);
             }
             notify_aux_or_changed(app, "review", index, tx);
             tx.instant();

@@ -185,15 +185,13 @@ pub fn filter_field<S: 'static>(
 /// Files' workspace tree (`@pierre/trees` as Desktop styles it): 12 at 500.
 pub const PIERRE: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 
-/// A tree row (`file-tree-v2-row`) with its name in `font`: a folder shows only its chevron,
-/// 1 px low, a file its `@pierre/trees` icon, in its type's colour on the selected row; the
-/// selected row takes the pressed overlay and the base text colour.
+/// Keep file types recognizable even when the row isn't selected.
 pub fn tree_row_in(p: &Pal, name: &str, depth: u32, expanded: Option<bool>, file_glyph: Option<TreeIcon>, selected: bool, font: TextStyle) -> El {
     let lead = match (expanded, file_glyph) {
-        (Some(open), _) => icon(if open { &CHEVRON_DOWN } else { &CHEVRON_RIGHT }, 16.0)
-            .color(if selected { p.text } else { p.icon_muted })
-            .offset(0.0, 1.0),
-        (None, Some(t)) => icon(t.icon(), 16.0).color(if selected { t.color(p.dark) } else { p.icon_muted }),
+        (Some(open), _) => row().center_y().gap(3.0)
+            .child(icon(if open { &CHEVRON_DOWN } else { &CHEVRON_RIGHT }, 14.0).color(p.icon_muted))
+            .child(icon(&ic::FOLDER, 16.0).color(if open { p.accent } else { p.info })),
+        (None, Some(t)) => icon(t.icon(), 16.0).color(t.color(p.dark)),
         (None, None) => el().size(16.0, 16.0),
     };
     let base = match expanded {
@@ -220,7 +218,7 @@ pub fn tree_row_in(p: &Pal, name: &str, depth: u32, expanded: Option<bool>, file
                 .gap(6.0)
                 .center_y()
                 .child(lead)
-                .child(text(crate::one_line::one_line(name).into_owned()).font(font).color(if selected { p.text } else { p.muted })),
+                .child(text(crate::one_line::one_line(name).into_owned()).font(font).color(if selected || expanded.is_some() { p.text } else { p.muted })),
         )
         .child(el().grow(1.0))
 }

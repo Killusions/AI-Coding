@@ -138,7 +138,7 @@ fn render_filtered_row(
         .checked(highlighted)
         .focus_selected(highlighted)
         .position_in_set(i + 1, ctx.filtered.len())
-        .child(icon(t.icon(), 16.0).color(if on { t.color(pal.dark) } else { pal.icon_muted }))
+        .child(icon(t.icon(), 16.0).color(t.color(pal.dark)))
         .child(label);
     let r = attach_pick(r, Rc::clone(&id));
     let status = ctx.kinds.and_then(|k| k.get(path.as_str())).and_then(|k| kind_status(k));

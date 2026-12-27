@@ -101,7 +101,7 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     query.KeyPressed.Connect(() => move(-1));
     replacement.Submitted.Connect(() => replace(false));
     const button = (key, text, onPress, disabled = false, active = false) => ui.button({
-        key: `files-${key}`, text, size: "small", variant: active ? "neutral" : "ghost-muted", disabled: busy() || disabled, onPress,
+        key: `files-${key}`, text, size: "small", variant: key === "find" ? "primary" : active ? "neutral" : "ghost-muted", disabled: busy() || disabled, onPress,
     });
     const toggle = (key, label) => button(key, label, () => {
         options[key] = !options[key];
@@ -111,7 +111,7 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
     const panel = ctx.AddPanel({
         id: "search", title: "Search files", icon: "magnifying-glass", launcher: false, width: 480,
         onClose() { state = { phase: "idle" }; },
-        render(_view, props) {
+        render(view, props) {
             if (!Server.IsLocal()) { return ui.text("Search files requires a local workspace"); }
             const visible = state.request?.id === props.sessionId && state.request.directory === props.directory && current(state.request);
             const hits = visible && state.hits || [];
@@ -119,28 +119,35 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
             const row = { w: "full", align: "center", gap: 4, wrap: true };
             const field = { grow: 1, minW: 90, size: "small", readOnly: state.phase === "writing" };
             const rows = [];
+            const matchFill = ui.hex(view.dark ? "#574622" : "#ffebac");
+            const matchInk = ui.hex(view.dark ? "#ffe198" : "#654400");
+            const selectedFill = ui.hex(view.dark ? "#222f45" : "#e6efff");
             const page = Math.floor((state.selected || 0) / 50) * 50;
             for (let i = page; i < Math.min(page + 50, hits.length); i++) {
                 const hit = hits[i];
                 const label = `${hit.path}:${hit.line}`;
                 if (i === page || hits[i - 1].path !== hit.path) {
                     const split = hit.path.lastIndexOf("/") + 1;
-                    rows.push(ui.row({ w: "full", px: 6, py: 8, gap: 8, align: "center" }, [
-                        ui.text(hit.path.slice(split), { size: 13, weight: "medium", color: "text-strong", noWrap: true, fadeOut: true }),
-                        ui.text(hit.path.slice(0, split), { size: 12, color: "text-muted", noWrap: true, fadeOut: true, shrink: true }),
+                    const name = hit.path.slice(split);
+                    rows.push(ui.row({ w: "full", px: 6, pt: 12, pb: 6, gap: 6, align: "center" }, [
+                        ui.icon(`file:${name}`, { size: 15, color: "text-interactive" }),
+                        ui.text(name, { size: 13, weight: "medium", color: "text-strong", noWrap: true, fadeOut: true, shrink: true }),
+                        ui.text(hit.path.slice(0, split), { size: 12, color: "text-weak", noWrap: true, fadeOut: true, shrink: true, minW: 0 }),
                     ]));
                 }
                 const snippet = { mono: true, size: 12, lineHeight: 18, noWrap: true, fadeOut: true };
                 rows.push(ui.row({ key: `files-result-${i}`, w: "full", px: 6, py: 5, radius: 5, align: "center", role: "button", label,
-                    fill: i === state.selected ? "surface-3" : undefined,
+                    fill: i === state.selected ? selectedFill : undefined,
                     onPress() {
                         if (busy() || state.hits !== hits || !current(state.request)) { return; }
                         return reveal(i);
                     },
                 }, [
-                    ui.text(String(hit.line), { ...snippet, w: 48, color: "text-muted" }),
+                    ui.text(String(hit.line), { ...snippet, w: 44, color: i === state.selected ? "text-interactive" : "text-weak" }),
                     ui.text(hit.before, { ...snippet, shrink: true, color: "text-muted" }),
-                    ui.text(hit.focus || "│", { ...snippet, color: "text-interactive", weight: "medium" }),
+                    ui.row({ fill: matchFill, radius: 3, shrink: false }, [
+                        ui.text(hit.focus || "│", { ...snippet, color: matchInk, weight: "medium", shrink: true }),
+                    ]),
                     ui.text(hit.after, { ...snippet, shrink: true, minW: 0, color: "text-muted" }),
                 ]));
             }
@@ -154,7 +161,8 @@ exports.register = (ctx, { Sessions, Workspace, Layout, editor }) => {
                 ui.row(row, [ui.field({ ...field, key: "files-replacement", editor: replacement, label: "Replace", placeholder: "Replace" }),
                     button("replace", "Replace", () => replace(false), locked), button("all", state.phase === "confirm" ? `Confirm ${hits.length}` : "Replace all", () => replace(true), locked || state.truncated)]),
                 ui.row(row, [toggle("ignored", "Include ignored"), ui.spacer(), button("find", "Search", () => find(), !query.Text())]),
-                ui.text(status, { size: 12, color: "text-muted" }),
+                ui.text(status, { size: 12, color: state.phase === "error" ? "status-danger" : "text-muted", wrap: true }),
+                ui.divider({ color: "border-base" }),
                 ui.col({ key: `files-hits-${page}`, w: "full", grow: 1, minH: 0, scrollY: true }, rows),
                 ...(hits.length > 50 ? [ui.row(row, [button("back", "Previous 50", () => show({ ...state, selected: page - 50 }), !page),
                     button("more", "Next 50", () => show({ ...state, selected: page + 50 }), page + 50 >= hits.length)])] : []),

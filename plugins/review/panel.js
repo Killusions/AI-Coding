@@ -53,6 +53,10 @@ function evictSessions(env, keepSid) {
 }
 
 panel.resolvedSource = function (env, sid, stored) {
+    if (env.branch?.current === "main" && env.bases?.originMain &&
+        (!stored.mode || stored.mode === "auto" || stored.mode === "branch")) {
+        return "originMain";
+    }
     const mode = !stored.mode || stored.mode === "auto" ? env.scopes[sid] || "git" : stored.mode;
     return mode === "branch" ? stored.base || env.bases?.best || "branch" : mode;
 };
@@ -504,7 +508,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
 
 // The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
 // then Open in, the line folding and the layout, 12 apart.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, mainWidth) {
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, mainWidth, openPath) {
     const index = active != null ? order.indexOf(active) : -1;
     const expandMode = env.expand.Get().expandMode;
     const diffStyle = env.style.Get().diffStyle;
@@ -520,7 +524,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
     }
     return view.Memo(
         "review-toolbar-slot",
-        `${sid}:${active || ""}:${order.length}:${index}:${treeVer}:${String(opened)}:${side}:${String(stacked)}:${expandMode}:${diffStyle}:${shutMeta}:${look}:${env.branch?.current}:${doc.Source()}:${String(!!base)}:${env.style.Get().wrap}`,
+        `${sid}:${active || ""}:${openPath || ""}:${order.length}:${index}:${treeVer}:${String(opened)}:${side}:${String(stacked)}:${expandMode}:${diffStyle}:${shutMeta}:${look}:${env.branch?.current}:${doc.Source()}:${String(!!base)}:${env.style.Get().wrap}`,
         () => {
             const start = [];
             let metaRow = null;
@@ -570,7 +574,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                 start.push(arrow(env, view, "review-prev-file", "review-arrow-left", env.I18n.T("ui.sessionReviewV2.previousFile"), step(-1), themeKey));
                 start.push(arrow(env, view, "review-next-file", "review-arrow-right", env.I18n.T("ui.sessionReviewV2.nextFile"), step(1), themeKey));
             }
-            const segments = env.controller.tools(sid);
+            const segments = env.controller.tools(sid, openPath);
             segments.push(
                 ui.segmented({
                     key: "review-expand-seg",
@@ -712,13 +716,12 @@ panel.wide = function (env, view, props) {
     const mainWidth = props.width > 0 ? Math.max(0, props.width - sidebarW) : 0;
     const main = [];
     const hasRows = doc.Totals().files > 0;
-    main.push(toolbar(env, view, sid, doc, order, active, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth));
-    const combined = !bar.opened && !commit;
-    const path = combined && cur.kinds[active] === "del" ? order.find((file) => cur.kinds[file] !== "del") || active : active || order[0];
+    const path = active || order[0];
     if (hasRows || commit || env.edit.source !== doc.Source()) {
         env.controller.editCurrent(sid, path, commit ? "commit" : doc.Source(), cur.kinds[path]);
     }
-    const actions = env.controller.actions(sid, path);
+    const actions = env.controller.actions(sid);
+    main.push(toolbar(env, view, sid, doc, order, active, bar.opened && !commit, cur.treeVersion, bar.side, mainWidth, actions ? undefined : path));
     if (actions) {
         main.push(actions);
     }
@@ -727,7 +730,7 @@ panel.wide = function (env, view, props) {
         main.push(...env.search.render());
     }
     if (editing && !hasRows) {
-        main.push(currentEditor(env, combined));
+        main.push(currentEditor(env));
     } else if (status === "loading" && order.length === 0) {
         main.push(loading(env));
     } else if ((status === "error" || status === "offline") && order.length === 0) {
@@ -744,10 +747,7 @@ panel.wide = function (env, view, props) {
             expand: env.expand.Get().expandMode === "expand",
             grow: 1,
         };
-        if (active != null && (bar.opened || commit)) {
-            diffProps.file = active;
-        }
-        main.push(editing ? currentEditor(env, combined) : ui.diffView(diffProps));
+        main.push(editing ? currentEditor(env) : ui.diffView(diffProps));
     }
     if (commit) {
         return ui.col({ w: "full", h: "full" }, main);
@@ -758,10 +758,10 @@ panel.wide = function (env, view, props) {
     ]);
 };
 
-function currentEditor(env, combined) {
+function currentEditor(env) {
     return ui.field({ editor: env.editor, key: "current-file", codePath: env.edit.path, label: `Edit ${env.edit.path}`, multiline: true, mono: true,
         diffEditId: env.edit.bufferId, diffOriginal: env.edit.old, diffWrap: env.style.Get().wrap !== false, diffSplit: env.style.Get().diffStyle === "split",
-        diffSessionId: env.edit.sid, diffCombined: combined, diffExpand: env.expand.Get().expandMode === "expand", diffReveal: env.edit.reveal || 0,
+        diffSessionId: env.edit.sid, diffCombined: true, diffExpand: env.expand.Get().expandMode === "expand", diffReveal: env.edit.reveal || 0,
         lineNumbers: true, keys: ["Mod+S", "Mod+F", "Mod+Alt+F", "Ctrl+G"], grow: 1, minW: 0, minH: 0 });
 }
 

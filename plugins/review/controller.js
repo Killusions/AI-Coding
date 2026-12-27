@@ -136,19 +136,20 @@ exports.create = function (env, panel) {
         const stored = env.source.Get(sid);
         const scope = scopeFor(s, rows);
         const mode = requested || stored.mode;
-        const branch = mode === "branch" || ((!mode || mode === "auto") && scope === "branch");
+        const onMain = env.branch?.current === "main";
+        const branch = mode === "branch" || (auto(mode) && (onMain || scope === "branch"));
         if (rows.length) {
             env.scopes[sid] = scope;
             revealChanges(token, sid, true);
         }
         const synced = !localOnly && !requested && !rows.length && await syncDefault(s, valid);
         const fetched = synced || (valid() && branch && !localOnly
-            && (requested || stored.base !== "main") && await refreshMain(s));
+            && (onMain || requested || stored.base !== "main") && await refreshMain(s));
         if (visit !== token || token.request !== request || !current(s)) {
             return;
         }
-        const local = await score(s, "refs/heads/main");
         const remote = await score(s, "refs/remotes/origin/main");
+        const local = onMain && remote ? undefined : await score(s, "refs/heads/main");
         if (visit !== token || token.request !== request || !current(s)) {
             return;
         }
@@ -157,7 +158,7 @@ exports.create = function (env, panel) {
         env.bases = { main: local, originMain: remote, best: preferLocal ? "main" : remote ? "originMain" : "branch" };
         env.scopes[sid] = comparisons.has(sid) ? "branch" : scope;
         const latest = env.source.Get(sid);
-        const base = latest.base || env.bases.best;
+        const base = onMain && remote ? "originMain" : latest.base || env.bases.best;
         revealChanges(token, sid, rows.length > 0 || env.bases[base]?.files > 0);
         if (!latest.mode || latest.mode === "auto" || latest.mode === "branch") {
             const doc = env.docs[sid];
@@ -421,9 +422,23 @@ exports.create = function (env, panel) {
         }
         const s = env.Sessions.Get(sid);
         const target = source === "main" ? "main" : "origin/main";
+        if (env.branch?.current === "main" && source === "originMain") {
+            return ui.text("main → origin/main", { size: 12, color: "text-muted", noWrap: true });
+        }
         return ui.button({ key: "review-base", size: "small", variant: "ghost-muted", text: `${env.branch?.current || "HEAD"} → ${target} ⌄`, onPress: () => chooseBase(s) });
     }
-    function actions(sid, path) {
+    function openButton(path) {
+        if (!path || !env.Server.IsLocal() || /^(?:[\\/]|[a-z]:)/i.test(path) || path.split(/[\\/]/).includes("..")) {
+            return null;
+        }
+        const apps = env.Workspace.OpenInApps();
+        const app = apps.find(a => a.id === "zed") || apps.find(a => a.id === "vscode") || apps.find(a => a.id === "finder");
+        if (!app) { return null; }
+        const label = `${app.id === "finder" ? "Show" : "Open"} in ${app.name}`;
+        return ui.iconButton({ key: "review-open", size: "small", variant: "ghost-muted", icon: "arrow-up-right",
+            label, help: label, onPress: () => env.Workspace.OpenIn(app.id, path) });
+    }
+    function actions(sid) {
         const state = env.edit;
         const s = env.Sessions.Get(sid);
         if (!s || !env.Server.IsLocal()) {
@@ -432,20 +447,21 @@ exports.create = function (env, panel) {
         const buttons = [];
         const quiet = { size: "small", variant: "ghost-muted" };
         if (state.sid === sid && state.phase === "editing") {
-            buttons.push(ui.text(state.path, { key: "review-edit-path", shrink: true, fadeOut: true }));
+            buttons.push(ui.text(state.path, { key: "review-edit-path", shrink: true, noWrap: true, fadeOut: true }));
             buttons.push(ui.button({ ...quiet, key: "review-find", text: "Find & replace", onPress: () => env.search.open("find") }));
             buttons.push(ui.button({ ...quiet, key: "review-jump", text: "Go to line", onPress: () => env.search.open("line") }));
+            const open = openButton(state.path);
+            if (open) { buttons.push(open); }
         }
-        if (path && !path.startsWith("/") && !path.split("/").includes("..") && env.Workspace.OpenInApps().some(app => app.id === "zed")) {
-            buttons.push(ui.button({ ...quiet, key: "review-zed", text: "Open in Zed", onPress: () => env.Workspace.OpenIn("zed", `${s.directory}/${path}`) }));
-        }
-        return buttons.length ? ui.row({ gap: 4, px: 8, py: 4, align: "center", wrap: true }, buttons) : null;
+        return buttons.length ? ui.row({ gap: 4, px: 8, py: 4, align: "center" }, buttons) : null;
     }
-    function tools(sid) {
+    function tools(sid, path) {
         const s = env.Sessions.Get(sid);
         if (!s) { return []; }
         const quiet = { size: "small", variant: "ghost-muted" };
         const buttons = [];
+        const open = openButton(path);
+        if (open) { buttons.push(open); }
         buttons.push(ui.iconButton({ ...quiet, key: "review-wrap", icon: "text-wrap", label: "Wrap lines", help: "Wrap lines", variant: env.style.Get().wrap === false ? "ghost-muted" : "neutral", onPress() {
             const style = env.style.Get();
             env.style.Set({ ...style, wrap: style.wrap === false });

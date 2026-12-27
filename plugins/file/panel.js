@@ -255,8 +255,10 @@ function sidebar(env, view, props, tree, path, side) {
 function empty(env, view) {
     return view.Memo("files-empty-slot", `${env.I18n.Locale().id}:${String(view.dark)}`, () =>
         ui.col({ w: "full", grow: 1 }, [
-            ui.col({ key: "files-placeholder", w: "full", grow: 1, align: "center", pad: 24 }, [
-                ui.icon("file-tree", { size: 20, color: "text-weak" }),
+            ui.col({ key: "files-placeholder", w: "full", grow: 1, center: true, pad: 20 }, [
+                ui.row({ w: 44, h: 44, center: true, radius: 12, fill: "surface-2" }, [
+                    ui.icon("file-tree", { size: 24, color: "text-interactive" }),
+                ]),
                 ui.col({ h: 16 }, []),
                 ui.text(env.I18n.T("command.open"), { size: 13, weight: "medium", lineHeight: 16, color: "text-strong", wrap: true, textAlign: "center" }),
                 ui.col({ h: 8 }, []),
@@ -264,7 +266,7 @@ function empty(env, view) {
                     size: 13,
                     lineHeight: 20,
                     tracking: -0.04,
-                    color: "text-weak",
+                    color: "text-muted",
                     wrap: true,
                     textAlign: "center",
                 }),
