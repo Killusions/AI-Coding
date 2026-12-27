@@ -659,21 +659,69 @@ pub fn on_ime(host: &mut dyn McpAppsHost, ime: &rune::Ime) -> bool {
     host.browser_host_mut().embed_ime(tid, ime)
 }
 
+pub fn matches_inline_html(page: &Value, input: &Value) -> bool {
+    let source = if input["html"].is_string() {
+        "html"
+    } else {
+        "path"
+    };
+    input[source].is_string()
+        && page[source] == input[source]
+        && input["title"]
+            .as_str()
+            .is_some_and(|title| page["title"] == title.trim())
+        && input["height"]
+            .as_f64()
+            .is_some_and(|height| page["height"].as_f64() == Some(height))
+}
+
+pub fn refresh_inline_html(host: &mut dyn McpAppsHost, session: &str, page: &Value, tx: &mut Tx) {
+    let keys: Vec<_> = host
+        .mcp_apps_untracked()
+        .entries
+        .iter()
+        .filter(|(key, entry)| {
+            key.session == session
+                && &key.server == host.active_server()
+                && entry.call.is_inline_html()
+                && matches_inline_html(page, &entry.input)
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in keys {
+        reload_view(host, &key, ViewEvent::DocumentChanged, tx);
+    }
+}
+
 pub(super) fn retry_view(host: &mut dyn McpAppsHost, key: &ViewKey, tx: &mut Tx) {
-    let spawn = {
+    reload_view(host, key, ViewEvent::Retried, tx);
+}
+
+fn reload_view(host: &mut dyn McpAppsHost, key: &ViewKey, event: ViewEvent, tx: &mut Tx) {
+    let effect = {
         let state = host.mcp_apps_mut();
         let Some(entry) = state.entries.get_mut(key) else {
             return;
         };
-        match step_view(&mut entry.phase, ViewEvent::Retried) {
-            ViewEffect::Load { attempt } => Some(attempt),
-            ViewEffect::None => None,
+        step_view(&mut entry.phase, event)
+    };
+    let attempt = match effect {
+        ViewEffect::None => return,
+        ViewEffect::Load { attempt } => attempt,
+        ViewEffect::Replace { attempt, previous } => {
+            if let ViewPhase::Ready(ready) = &previous {
+                host.mcp_apps_mut().token_to_key.remove(&ready.token);
+                if let Some(tab) = ready.tab.tab_id() {
+                    on_engine_tab_closed(host, tab);
+                }
+            }
+            super::lifecycle::teardown_phase(host, previous);
+            host.sync_visible_browser_tabs();
+            attempt
         }
     };
-    if let Some(attempt) = spawn {
-        spawn_resource_load(host, key.clone(), attempt);
-        bump_session_rev(host, &key.server, &key.session);
-        bump_panel_rev(host);
-        tx.instant();
-    }
+    spawn_resource_load(host, key.clone(), attempt);
+    bump_session_rev(host, &key.server, &key.session);
+    bump_panel_rev(host);
+    tx.instant();
 }

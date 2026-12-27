@@ -163,14 +163,13 @@ mod native {
 
         fn inline_html(&self, session: &str, input: &serde_json::Value) -> Option<String> {
             let pages = crate::plugin_host::services::store::inline_html_pages(self, session)?;
-            let source = input["html"].as_str().or_else(|| input["path"].as_str())?;
-            let title = input["title"].as_str()?.trim();
-            let height = input["height"].as_f64()?;
-            pages.as_array()?.iter().rev().find(|page| {
-                let key = if input["html"].is_string() { "html" } else { "path" };
-                page[key].as_str() == Some(source) && page["title"].as_str() == Some(title)
-                    && page["height"].as_f64() == Some(height)
-            })?["document"].as_str().map(str::to_owned)
+            pages
+                .as_array()?
+                .iter()
+                .rev()
+                .find(|page| state::matches_inline_html(page, input))?["document"]
+                .as_str()
+                .map(str::to_owned)
         }
 
         fn app_version(&self) -> String {

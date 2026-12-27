@@ -259,7 +259,11 @@ pub(super) fn open_tab(host: &mut dyn McpAppsHost, url: &str, title: &str) -> u6
 }
 
 pub(super) fn teardown_entry(host: &mut dyn McpAppsHost, entry: McpAppEntry) {
-    if let ViewPhase::Ready(ready) = entry.phase {
+    teardown_phase(host, entry.phase);
+}
+
+pub(super) fn teardown_phase(host: &mut dyn McpAppsHost, phase: ViewPhase) {
+    if let ViewPhase::Ready(ready) = phase {
         if let Some(srv) = McpAppHttpServer::try_global() {
             srv.push_rpc(
                 &ready.token,

@@ -195,6 +195,8 @@ pub enum Request {
     /// Mutation on a plugin-owned isolated web surface (`Embeds`).
     #[cfg(not(target_arch = "wasm32"))]
     Embed(crate::plugin_host::native::embeds::EmbedAction),
+    #[cfg(not(target_arch = "wasm32"))]
+    RefreshInlineHtml(String, String),
     /// Mutation on a plugin-contributed floating / auxiliary window (`Windows`).
     Window(crate::plugin_host::aux_windows::WindowAction),
     /// Scrolls the session timeline to `message_id` (`Timeline:ScrollToMessage`).

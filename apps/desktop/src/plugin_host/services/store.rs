@@ -480,13 +480,26 @@ fn value(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, name: String, default: Val, per_s
     let write = {
         let (plugin, ns, name) = (plugin.clone(), ns, name.clone());
         move |ctx: &HostCtx<'_>, session: &str, value: Val| -> JsResult<Val> {
-            let json = Data::from_val(ctx, value).to_json().to_string();
+            let json = Data::from_val(ctx, value).to_json();
             let key = if per_session {
                 with_app("Store", |app| Ok(stores::key(&name, &scope_session(app, session))))?
             } else {
                 name.to_string()
             };
-            stores::set(&ns, &key, json);
+            stores::set(&ns, &key, json.to_string());
+            #[cfg(not(target_arch = "wasm32"))]
+            if per_session
+                && &*plugin == "inline-html"
+                && &*name == "pages"
+                && let Some(page) = json.as_array().and_then(|pages| pages.last())
+                && page["updated"] == true
+                && let Some(id) = page["id"].as_str()
+            {
+                cx::ask(
+                    &plugin,
+                    cx::Request::RefreshInlineHtml(session.to_owned(), id.to_owned()),
+                );
+            }
             if per_session {
                 stores::touch(&plugin, &ns, &name, &key);
             }

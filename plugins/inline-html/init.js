@@ -84,7 +84,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddMcpTool({
         name: "html_preview",
-        description: `Check a page before html_render. Returns a PNG to inspect, its contentHeight, and console output. ${pageRules}`,
+        description: `Check a page before html_render or html_update. Returns a PNG to inspect, its contentHeight, and console output. ${pageRules}`,
         inputSchema: { type: "object", oneOf: exactlyOneSource, properties: { ...sourceSchema,
             width: { type: "integer", minimum: 240, maximum: 1600 }, appearance: { enum: ["dark", "light"] } } },
         async call(args, context) {
@@ -112,6 +112,30 @@ module.exports = plugin.defineWindow((ctx) => {
         },
     });
 
+    function save(sid, pages) {
+        while (pages.length > 1 && JSON.stringify(pages).length > 2 * 1024 * 1024) { pages.shift(); }
+        store.Set(sid, pages);
+    }
+
+    ctx.AddMcpTool({
+        name: "html_update",
+        description: `Replace a previous inline visual in this session using its html_render attachmentId. Preview the replacement first. Reloads the page and resets its controls. ${pageRules}`,
+        inputSchema: { type: "object", oneOf: exactlyOneSource, required: ["attachmentId"], properties: {
+            ...sourceSchema, attachmentId: { type: "string", minLength: 1, maxLength: 128 } } },
+        async call(args, context) {
+            const sid = context.sessionId;
+            const document = await page(args, context);
+            const pages = [...store.Get(sid)];
+            const index = pages.findIndex(item => item.id === args.attachmentId);
+            if (index < 0) { throw new Error("Inline visual not found in this session"); }
+            // The original tool input identifies the timeline row, even after a restart.
+            const [original] = pages.splice(index, 1);
+            pages.push({ ...original, document, updated: true });
+            save(sid, pages);
+            return { attachmentId: original.id, message: "Updated in place. Do not render a second copy." };
+        },
+    });
+
     ctx.AddMcpTool({
         name: "html_render",
         description: `Show a finished interactive chart, diagram or mockup inline above the final reply. Use the height from html_preview and do not repeat what the visual shows. ${pageRules}`,
@@ -127,12 +151,14 @@ module.exports = plugin.defineWindow((ctx) => {
             const existing = store.Get(sid);
             const source = args.path ? { path: args.path } : { html: args.html };
             const same = existing.find((item) => item.title === title && item.height === args.height && item.html === source.html
-                && item.path === source.path && item.document === document);
+                && item.path === source.path);
+            if (same && same.document !== document) {
+                throw new Error(`Use html_update with attachmentId ${same.id} to change this visual, or choose a different title`);
+            }
             if (same) return { htmlRender: { attachmentId: same.id, title, height: args.height } };
             const id = system.RandomId();
             const pages = [...existing, { id, title, height: args.height, ...source, document }].slice(-16);
-            while (pages.length > 1 && JSON.stringify(pages).length > 2 * 1024 * 1024) pages.shift();
-            store.Set(sid, pages);
+            save(sid, pages);
             return { htmlRender: { attachmentId: id, title, height: args.height }, message: "Shown inline. Reply only with what the page does not already say." };
         },
     });

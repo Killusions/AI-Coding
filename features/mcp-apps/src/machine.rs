@@ -101,12 +101,13 @@ pub enum ViewEvent {
     Loaded { attempt: u64, ready: Box<ReadyView> },
     Failed { attempt: u64, message: String },
     Retried,
+    DocumentChanged,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewEffect {
     None,
     Load { attempt: u64 },
+    Replace { attempt: u64, previous: ViewPhase },
 }
 
 pub fn initial_phase() -> (ViewPhase, ViewEffect) {
@@ -132,6 +133,16 @@ pub fn new_ready(
 
 pub fn step_view(phase: &mut ViewPhase, event: ViewEvent) -> ViewEffect {
     match event {
+        ViewEvent::DocumentChanged => {
+            let attempt = match phase {
+                ViewPhase::Loading { attempt } | ViewPhase::Failed { attempt, .. } => {
+                    attempt.saturating_add(1)
+                }
+                ViewPhase::Ready(_) => 1,
+            };
+            let previous = std::mem::replace(phase, ViewPhase::Loading { attempt });
+            ViewEffect::Replace { attempt, previous }
+        }
         ViewEvent::Retried => {
             let ViewPhase::Failed { attempt, .. } = *phase else {
                 return ViewEffect::None;
