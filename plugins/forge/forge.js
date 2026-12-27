@@ -1,14 +1,16 @@
-function parseReviewUrl(url, hosts) {
+function parseReviewUrl(url, hosts, pipeline = false) {
     if (typeof url !== "string" || url.split("/").some((part) => part === "." || part === "..")) {
         return undefined;
     }
-    const github = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/.exec(url);
+    const github = (pipeline ? /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/actions\/runs\/([1-9]\d*)\/?$/
+        : /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/).exec(url);
     if (github && hosts[github[1]] === "GitHub" && !github[2].startsWith("-")) {
-        return { service: "GitHub", host: github[1], project: github[2], number: github[3] };
+        return { service: "GitHub", host: github[1], project: github[2], number: github[3], pipeline };
     }
-    const gitlab = /^https:\/\/([\w.-]+)\/([\w.-]+(?:\/[\w.-]+)+)\/-\/merge_requests\/(\d+)\/?$/.exec(url);
+    const gitlab = (pipeline ? /^https:\/\/([\w.-]+)\/([\w.-]+(?:\/[\w.-]+)+)\/-\/pipelines\/([1-9]\d*)\/?$/
+        : /^https:\/\/([\w.-]+)\/([\w.-]+(?:\/[\w.-]+)+)\/-\/merge_requests\/(\d+)\/?$/).exec(url);
     if (gitlab && hosts[gitlab[1]] === "GitLab" && !gitlab[2].split("/").some((part) => part.startsWith("-"))) {
-        return { service: "GitLab", host: gitlab[1], project: gitlab[2], number: gitlab[3] };
+        return { service: "GitLab", host: gitlab[1], project: gitlab[2], number: gitlab[3], pipeline };
     }
     return undefined;
 }
@@ -35,7 +37,8 @@ exports.register = function (ctx, app) {
     const Store = ctx.GetService("Store");
     const Contracts = ctx.GetService("Contracts");
     const hosts = Store.Value("hosts", {}).Get();
-    const parseReview = (url) => parseReviewUrl(url, hosts);
+    const parseReview = (url, pipeline) => parseReviewUrl(url, hosts, pipeline);
+    const watchUrl = url => url.trim().split(/[?#]/)[0].replace(/\/$/, "");
     const Toast = ctx.GetService("Toast");
     const watches = Store.Value("watches", []);
     const links = Store.Value("links", []);
@@ -186,14 +189,15 @@ exports.register = function (ctx, app) {
         watches.Set(list);
     }
 
-    async function watch(sid, url, reviewer, until) {
-        if (!writable() || !sid || Sessions.Get(sid)?.parentId) {
+    async function watch(sid, url, names, until, pipeline = false) {
+        const session = sid && Sessions.Get(sid);
+        if (!writable() || !session || session.parentId) {
             throw new Error("Select a writable local thread");
         }
-        if (!parseReview(url)) {
-            throw new Error("Use a GitHub pull request or GitLab merge request URL");
+        url = watchUrl(url);
+        if (!parseReview(url, pipeline)) {
+            throw new Error(pipeline ? "Use a GitHub Actions run or GitLab pipeline URL" : "Use a GitHub pull request or GitLab merge request URL");
         }
-        url = url.replace(/\/$/, "");
         const key = `${sid}:${url}`;
         if (watches.Get().length >= 32 && !watches.Get().some((w) => w.key === key)) {
             throw new Error("Stop an existing watch first (32 active)");
@@ -201,16 +205,23 @@ exports.register = function (ctx, app) {
         const old = watches.Get().find((w) => w.key === key);
         const mode = until || old?.until || "checks";
         if (!["checks", "merged"].includes(mode)) { throw new Error("Choose checks or merged"); }
-        link(sid, [url], "review");
-        const who = (reviewer ?? old?.reviewer ?? "").replace(/^@/, "");
-        if (!old || old.until !== mode || old.reviewer !== who) {
+        const reviewers = [...new Set((names ?? monitor.reviewers(old)).map(name => name.trim().replace(/^@/, "").toLowerCase()))];
+        if (reviewers.length > 32 || reviewers.some(name => !/^[\w.-]+(?:\[bot\])?$/.test(name))) {
+            throw new Error("Provide up to 32 reviewer usernames");
+        }
+        if (pipeline && (reviewers.length || mode !== "checks")) {
+            throw new Error("Pipeline watches take only a URL");
+        }
+        if (!pipeline) { link(sid, [url], "review"); }
+        if (!old || old.until !== mode || JSON.stringify(monitor.reviewers(old)) !== JSON.stringify(reviewers)) {
             const token = System.RandomId();
             const previous = old?.delivery && !old.delivery.next ? undefined : old;
+            const reviewed = previous?.reviewed ?? (previous?.head && previous.reviewedHead === previous.head ? monitor.reviewers(previous) : []);
             replace(key, { ...(previous || { key, sid, url, phase: "starting", started: Date.now() }),
-                reviewer: who, reviewedHead: previous?.reviewer === who ? previous.reviewedHead : undefined, until: mode, token });
+                pipeline, reviewers, reviewed: reviewed.filter(name => reviewers.includes(name)), until: mode, token });
             if (watchService.State() === "active") { watchService.Get().start(token); }
         }
-        return { url, watching: true, until: mode, checks: true, comments: true, reviewer: who || undefined };
+        return { url, watching: true, until: mode, checks: true, comments: !pipeline, reviewers, reviewer: reviewers.length === 1 ? reviewers[0] : undefined };
     }
 
     const reading = new Set();
@@ -223,14 +234,13 @@ exports.register = function (ctx, app) {
             let report = w.delivery;
             if (!report) {
                 try {
-                    const snapshot = await snapshots.read(request, parseReview(w.url), w.through || w.started);
+                    const snapshot = await snapshots.read(request, parseReview(w.url, w.pipeline), w.through || w.started);
                     report = monitor.step(w, snapshot, Date.now());
                 } catch (error) {
                     if (!current()) { return; }
                     const failures = (w.failures || 0) + 1;
                     if (failures < 8) {
                         replace(w.key, { ...w, phase: "retrying", failures });
-                        if (failures === 1) { Toast.Error("Review watch paused, retrying", String(error)); }
                         return;
                     }
                     report = { message: "Watch stopped after eight consecutive read failures. Check the host before restarting it." };
@@ -244,17 +254,22 @@ exports.register = function (ctx, app) {
             if (report.message) {
                 const message = `${w.url}\n${report.message}`;
                 const posted = await Server.RequestAsync("POST", `/api/session/${w.sid}/synthetic`, {
-                    id: report.id, text: message, description: "Review watch update", delivery: "queue", resume: true,
+                    id: report.id, text: message, description: w.pipeline ? "Pipeline update" : "Review watch update", delivery: "queue", resume: true,
                 }, { server });
                 if (!current()) { return; }
-                if (!posted.ok) { throw new Error("Cannot deliver watch update"); }
-                Toast.Info("Review watch", message.slice(0, 200));
+                if (!posted.ok) {
+                    replace(w.key, { ...w, phase: "retrying", delivery: report });
+                    return;
+                }
             }
             if (!report.next || JSON.stringify(report.next) !== JSON.stringify(w)) {
-                replace(w.key, report.next && { ...report.next, token: w.token, until: w.until, reviewer: w.reviewer });
+                replace(w.key, report.next && { ...report.next, token: w.token, until: w.until, reviewers: monitor.reviewers(w) });
             }
-        } catch (error) {
-            if (current()) { Toast.Error("Retrying watch delivery", String(error)); }
+        } catch {
+            const pending = watches.Get().find(item => item.token === w.token);
+            if (pending?.delivery) {
+                replace(w.key, { ...pending, phase: "retrying" });
+            }
         } finally {
             reading.delete(w.key);
         }
@@ -452,31 +467,52 @@ exports.register = function (ctx, app) {
     }
 
     ctx.AddCommand({
-        id: "watch", title: "Watch PR or MR", group: "Source control", requiresSession: true,
+        id: "watch", title: "Watch PR, MR or pipeline", group: "Source control", requiresSession: true,
         slash: { name: "watch", arguments: true },
         async run(input) {
             const [url, ...args] = (input || "").trim().split(/\s+/);
             const until = args.find((a) => a === "checks" || a === "merged");
-            const reviewer = args.find((a) => a !== until);
+            const reviewers = args.filter(a => a !== until);
             try {
-                const result = await watch(Sessions.Routed()?.id, url, reviewer, until);
-                Toast.Success(result.until === "merged" ? "Watching until merge" : "Watching checks", url);
+                const pipeline = !!parseReview(watchUrl(url), true);
+                await watch(Sessions.Routed()?.id, url, reviewers.length ? reviewers : undefined, until, pipeline);
             } catch (error) {
-                Toast.Error("Use /watch URL [@reviewer] [checks|merged]", String(error));
+                Toast.Error("Use /watch URL [@reviewer …] [checks|merged]", String(error));
             }
         },
     });
     ctx.AddMcpTool({
-        name: "watch_pull_request", description: "Link and watch an open PR or MR. Handle existing comments first. End your turn after calling. Checks, new feedback, conflicts and closure wake this thread. Stops when CI passes and any requested reviewer has reviewed the current head. Use merged to watch until merge or closure. Verify readiness separately.",
-        inputSchema: { type: "object", properties: { url: { type: "string" }, reviewer: { type: "string" }, until: { type: "string", enum: ["checks", "merged"] } }, required: ["url"] },
-        call: (args, context) => watch(context.sessionId, args.url, args.reviewer, args.until),
+        name: "watch_pull_request", description: "Watch a PR or MR. Checks, feedback, conflicts and closure wake this thread. Stops when CI passes and all named reviewers have responded on the current head. Use merged to wait for merge or closure. End your turn after calling.",
+        inputSchema: { type: "object", properties: { url: { type: "string" }, reviewer: { type: "string" }, reviewers: { type: "array", items: { type: "string" } }, until: { type: "string", enum: ["checks", "merged"] } }, required: ["url"] },
+        call: (args, context) => watch(context.sessionId, args.url, args.reviewers ?? (args.reviewer ? [args.reviewer] : undefined), args.until),
     });
     ctx.AddMcpTool({
-        name: "unwatch_pull_request", description: "Stop watching a PR or MR in this thread.",
+        name: "watch_pipeline", description: "Watch a GitLab pipeline or GitHub Actions run by URL without a PR or MR. Completion wakes this thread and stops the watch. End your turn after calling.",
         inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-        call(args, context) {
-            replace(`${context.sessionId}:${args.url.replace(/\/$/, "")}`, null);
-            return { watching: false };
+        call: (args, context) => watch(context.sessionId, args.url, [], "checks", true),
+    });
+    for (const name of ["unwatch_pull_request", "unwatch_pipeline"]) {
+        ctx.AddMcpTool({
+            name, description: name === "unwatch_pipeline" ? "Stop watching a pipeline in this thread." : "Stop watching a PR or MR in this thread.",
+            inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+            call(args, context) {
+                replace(`${context.sessionId}:${watchUrl(args.url)}`, null);
+                return { watching: false };
+            },
+        });
+    }
+    ctx.AddSlot({
+        at: "composer.toolbar", id: "linked-items", order: 12,
+        render(_view, props) {
+            const sid = props.sessionId;
+            if (props.draft || !sid || !Server.IsLocal() || !links.Get().some(item => item.sid === sid)) {
+                return null;
+            }
+            return ui.iconButton({
+                key: `composer-links-${sid}`, icon: "link", label: "Linked items", help: "Linked items",
+                size: "small", variant: "ghost-muted",
+                onPress: () => Layout.OpenPanel("linked-items", { sessionId: sid, pane: "side", mode: "open" }),
+            });
         },
     });
     ctx.AddSlot({
@@ -488,8 +524,12 @@ exports.register = function (ctx, app) {
             const list = watches.Get().filter((w) => w.sid === props.sessionId);
             if (!list.length) { return null; }
             const rows = list.map((w) => {
-                const r = parseReview(w.url);
-                const label = r ? `${r.project}${r.service === "GitHub" ? "#" : "!"}${r.number}` : "Host unavailable";
+                const r = parseReview(w.url, w.pipeline);
+                const label = r ? `${r.project}${w.pipeline ? " · pipeline " : r.service === "GitHub" ? "#" : "!"}${r.number}` : "Host unavailable";
+                const reviewers = monitor.reviewers(w);
+                const pending = reviewers.filter(name => !w.reviewed?.includes(name));
+                const progress = reviewers.length > 1 ? `${reviewers.length - pending.length}/${reviewers.length} reviewed`
+                    : reviewers.length ? `@${reviewers[0]} ${pending.length ? "pending" : "reviewed"}` : w.pipeline ? "" : "Comments on";
                 const color = w.phase === "CI passed" ? "status-success" : w.phase === "CI failed" ? "status-danger" :
                     ["retrying", "CI pending", "CI approval"].includes(w.phase) ? "status-warning" : "text-muted";
                 return ui.row({ key: w.token, w: "full", gap: 6, px: 6, align: "center" }, [
@@ -498,8 +538,7 @@ exports.register = function (ctx, app) {
                     ui.row({ grow: 1, minW: 0, role: "link", help: w.url, onPress: () => {
                         if (r) { System.OpenExternal(w.url); }
                     } }, [ui.text(label, { size: 12, color: "text-interactive", noWrap: true, fadeOut: true })]),
-                    ui.text(w.reviewer ? `@${w.reviewer} ${w.head && w.reviewedHead === w.head ? "reviewed" : "pending"}` : "Comments on",
-                        { size: 12, color: "text-muted", noWrap: true, fadeOut: true }),
+                    ui.text(progress, { size: 12, color: "text-muted", noWrap: true, fadeOut: true }),
                     ui.text(w.phase === "awaiting reviewer" ? "CI passed" : w.phase, { size: 12, color }),
                     ui.button({ key: `stop-watch-${w.token}`, text: "Stop", size: "small", help: `Stop watching ${label}`,
                         disabled: !Server.CanWrite(), onPress: () => {

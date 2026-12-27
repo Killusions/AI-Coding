@@ -155,10 +155,10 @@ fn sessions(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     }
     if !window && vmx.half.id.as_ref() == "forge" && vmx.half.tier == opencode_plugin_runtime::sources::Tier::Bundled {
         method(ctx, obj, "LocalScope", |_ctx, _args| {
-            with_app("Sessions.LocalScope", |app| {
+            Ok(Val::bool(cx::with_app(|app| {
                 let local = matches!(&*app.source, crate::Source::Live { server, .. } if server.is_local());
-                Ok(Val::bool(local && app.can_write()))
-            })
+                local && app.can_write()
+            }).unwrap_or(false)))
         });
         method(ctx, obj, "SettleReview", |ctx, args| {
             use crate::session_menu::settlement;

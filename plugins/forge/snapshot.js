@@ -96,4 +96,19 @@ async function gitlab(request, review, since) {
         conflict: unknown ? undefined : mr.has_conflicts || merge === "conflict", rebase: unknown ? undefined : merge === "need_rebase" };
 }
 
-exports.read = (request, review, since) => review.service === "GitHub" ? github(request, review, since) : gitlab(request, review, since);
+async function pipeline(request, ref) {
+    const github = ref.service === "GitHub";
+    const path = github ? `repos/${ref.project}/actions/runs/${ref.number}`
+        : `projects/${encodeURIComponent(ref.project)}/pipelines/${ref.number}`;
+    const data = await request(github ? "gh" : "glab", ["api", "--hostname", ref.host, path]);
+    const result = github && data.status === "completed" ? data.conclusion : data.status;
+    if (!result || String(data.id) !== ref.number) { throw new Error("Incomplete pipeline snapshot"); }
+    const pending = github ? data.status !== "completed"
+        : !["success", "failed", "canceled", "skipped"].includes(result);
+    return { state: pending ? "running" : "finished", result: result === "manual" ? "waiting" : result };
+}
+
+exports.read = (request, ref, since) => {
+    if (ref.pipeline) { return pipeline(request, ref); }
+    return ref.service === "GitHub" ? github(request, ref, since) : gitlab(request, ref, since);
+};
