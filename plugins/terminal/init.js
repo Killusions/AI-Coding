@@ -82,7 +82,14 @@ module.exports = plugin.defineWindow((ctx) => {
             Toast.Info("Open a writable project first");
             return;
         }
-        const id = "ses_terminal_" + System.RandomId().replace(/-/g, "");
+        const id = tab.homeId || "ses_terminal_" + System.RandomId().replace(/-/g, "");
+        if (tab.homeId) {
+            const existing = await Server.RequestAsync("GET", `/api/session/${id}`, null, { server: tab.server });
+            if (existing.ok && existing.json?.data?.id === id) {
+                Tabs.Open({ server: tab.server, sessionId: id, directory: tab.directory });
+                return;
+            }
+        }
         const folder = tab.directory.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
         const title = (name || "").trim() || folder || "Terminal";
         const response = await Server.RequestAsync("POST", "/api/session", {

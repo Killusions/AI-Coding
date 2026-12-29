@@ -628,8 +628,22 @@ pub fn view(s: &App, p: &Pal) -> El {
         .shrink()
         .min_h(0.0)
         .child(actions)
+        .child(home_terminal(s, p))
         .child(el().key("nav-actions-gap").w_full().h(section_head::NAV_GAP))
         .child(panes)
+}
+
+fn home_terminal(s: &App, p: &Pal) -> El {
+    use crate::tabs::sections::model::HOME_TERMINAL;
+
+    let active = s.active_session_id() == Some(HOME_TERMINAL);
+    let button = row().key("home-terminal").w_full().h(28.0).mt(6.0).px(8.0).gap(8.0)
+        .center_y().radius(6.0).hover(p.hover).role("button").label("Terminal in home folder")
+        .child(icon(&ic::TERMINAL, 15.0).color(p.icon_muted))
+        .child(text("Terminal").font(UI_MED).color(p.text))
+        .child(text("~").font(UI_SMALL).color(p.muted));
+    let button = if active { button.fill(p.hover) } else { button };
+    button.on_press(App::open_home_terminal)
 }
 
 #[inline]

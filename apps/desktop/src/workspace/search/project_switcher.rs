@@ -22,6 +22,26 @@ use crate::{App, Route, Source};
 
 pub(crate) static PROJECT_SWITCHER: opencode_kernel::Slot<ProjectSwitcher> = opencode_kernel::Slot::new();
 
+impl App {
+    pub(crate) fn open_home_terminal(&mut self, tx: &mut Tx) {
+        use crate::tabs::sections::model::HOME_TERMINAL;
+        let server = ServerKey::sidecar();
+        crate::servers::runtime::switch(self, &server);
+        if crate::servers::runtime::active(self) != &server {
+            return;
+        }
+        if self.session(HOME_TERMINAL).is_some() {
+            self.open(HOME_TERMINAL, tx);
+            return;
+        }
+        let location = serde_json::json!({
+            "server": crate::plugin_host::services::session::server_id(&server),
+            "directory": std::env::home_dir(), "title": "Terminal", "homeId": HOME_TERMINAL,
+        });
+        crate::plugin_host::commands::run(self, "terminal.thread-in", Some(&location.to_string()), tx);
+    }
+}
+
 impl ProjectSwitcherHost for App {
     fn project_switcher(&self) -> &ProjectSwitcher {
         self.kernel.slots.get(&PROJECT_SWITCHER)

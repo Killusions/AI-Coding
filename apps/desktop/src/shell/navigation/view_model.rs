@@ -267,6 +267,9 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             continue;
         }
         let s = &input.sessions[idx];
+        if s.id.as_ref() == crate::tabs::sections::model::HOME_TERMINAL {
+            continue;
+        }
         if s.parent_id.is_some() {
             let direct_forced = requests.contains_key(&idx) || selected_key == Some(s.key.as_ref());
             let locally_hidden = settings.subagents

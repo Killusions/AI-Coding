@@ -17,6 +17,18 @@ use crate::App;
 use crate::view::sidebar::project_head::{self, Place};
 use crate::view::sidebar::section_head;
 
+fn toggle_section(s: &mut App, id: &str) {
+    let toggled = &mut state_mut(s).collapsed;
+    let expanded = !toggled.remove(id);
+    if expanded {
+        toggled.insert(id.to_owned());
+    }
+    // Hidden shelves start folded, so membership here means expanded.
+    if id == "settled" && s.persists() {
+        crate::storage::set_json("opencode.global.dat", "navigation.settledExpanded", &expanded.into());
+    }
+}
+
 fn section_title(heading: &SectionHeading) -> String {
     match heading {
         SectionHeading::Status(StatusBucket::NeedsYou) => t!("navigation.status.unread").to_owned(),
@@ -217,10 +229,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
                     if super::group_drag::take_press(s, &sec_id) {
                         return;
                     }
-                    let c = &mut state_mut(s).collapsed;
-                    if !c.remove(&sec_id) {
-                        c.insert(sec_id.clone());
-                    }
+                    toggle_section(s, &sec_id);
                 });
             }
             hdr = if tray {
@@ -244,10 +253,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             hdr = hdr.on_secondary_press(move |s: &mut App, press, tx| {
                 let fold_id = fold_id.clone();
                 let fold: Rc<dyn Fn(&mut App, &mut Tx)> = Rc::new(move |s: &mut App, _: &mut Tx| {
-                    let c = &mut state_mut(s).collapsed;
-                    if !c.remove(&fold_id) {
-                        c.insert(fold_id.clone());
-                    }
+                    toggle_section(s, &fold_id);
                 });
                 if project {
                     let group = project_head::Group {

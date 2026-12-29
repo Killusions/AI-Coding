@@ -38,6 +38,11 @@ fn state_mut(s: &mut App) -> &mut PinsState {
 }
 
 pub fn restore(s: &mut App) {
+    if crate::storage::json(GLOBAL, "navigation.settledExpanded").is_some_and(|v| v == true) {
+        crate::shell::navigation::state_mut(s).collapsed.insert("settled".into());
+    } else {
+        crate::shell::navigation::state_mut(s).collapsed.remove("settled");
+    }
     let doc = crate::storage::json(GLOBAL, KEY).map(|v| PinsDoc::from_json(&v)).unwrap_or_default();
     state_mut(s).doc = doc;
 }

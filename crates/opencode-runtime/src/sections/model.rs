@@ -204,6 +204,7 @@ impl Doc {
 
 /// Whether member `uid` stays in its section when its tab closes: a session does, a draft doesn't.
 pub const TERMINAL_H: f32 = 20.0;
+pub const HOME_TERMINAL: &str = "ses_terminal_00000000000000000000000000000001";
 
 pub fn terminal_thread(uid: &str) -> bool {
     uid.starts_with("ses_terminal_")
