@@ -455,6 +455,11 @@ exports.create = function (env, panel) {
         if (next === selection) { return; }
         const state = env.edit;
         if (state.phase === "editing" && (writing.has(state.file) || env.editor.Text() !== state.original)) { return; }
+        if (state.phase === "editing" && state.sid === sid && state.path === path
+            && source === "branch" && comparisons.get(sid)?.file === state.file) {
+            selection = next;
+            return;
+        }
         selection = next;
         if (!path || kind === "del" || path.startsWith("/") || path.split("/").includes("..") || !["git", "main", "originMain", "branch"].includes(source)) {
             env.edit = { phase: "closed" };

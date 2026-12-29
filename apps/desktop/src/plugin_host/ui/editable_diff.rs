@@ -464,9 +464,9 @@ pub(super) fn build(
     let current = app.kernel.slots.try_get(&BUFFER);
     let review = combined.then(|| diff::session_review(app, &sid)).flatten();
     let review_rev = review.map(|sr| sr.diffs.rev());
-    let same = current.is_some_and(|b| b.session == sid && b.id == id && b.combined == combined
-        && b.review_rev == review_rev);
-    let sync = !same
+    let same = current.is_some_and(|b| b.session == sid && b.id == id && b.combined == combined);
+    let rebuild = !same || current.is_some_and(|b| b.review_rev != review_rev);
+    let sync = rebuild
         || current.is_some_and(|b| {
             b.expanded != expanded
                 || b.state.mode() != mode
@@ -479,7 +479,7 @@ pub(super) fn build(
         });
     if sync {
         let id = id.to_owned();
-        let setup = (!same).then(|| {
+        let setup = rebuild.then(|| {
             let mut files = review.map(|sr| sr.diffs.files().to_vec()).unwrap_or_default();
             for file in &mut files {
                 file.strip_sources();
@@ -502,6 +502,16 @@ pub(super) fn build(
             let b = app.kernel.slots.get_or_default(&BUFFER);
             let mut pending = None;
             if let Some((files, at)) = setup {
+                // A save refreshes the surrounding diff. Keep the live editor and its undo
+                // stack only while the file, baseline and edited text still match.
+                let hunk = if same && b.id == id && b.state.files().get(b.active).is_some_and(|file| {
+                    file.path() == path && file.text(Side::New) == Some(&contents)
+                        && file.text(Side::Old) == files[at].text(Side::Old)
+                }) {
+                    b.hunk.take()
+                } else {
+                    None
+                };
                 pending = b
                     .pending
                     .take()
@@ -511,6 +521,7 @@ pub(super) fn build(
                     id,
                     state: DiffState::new(files),
                     active: at,
+                    hunk,
                     combined,
                     review_rev,
                     ..Default::default()
