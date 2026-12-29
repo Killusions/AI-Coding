@@ -13,7 +13,10 @@ cask "ai-coding" do
   app "AI Coding (Beta).app"
 
   caveats <<~EOS
-    Install OpenCode and connect your provider before starting AI Coding.
+    AI Coding includes OpenCode. Connect your provider in Settings.
     This beta is ad hoc signed and has not been notarized by Apple.
+
+    Remove quarantine after installing or updating:
+      xattr -dr com.apple.quarantine "/Applications/AI Coding (Beta).app"
   EOS
 end

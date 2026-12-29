@@ -15,21 +15,47 @@ Based on the Rust version of [OpenCode Desktop](https://github.com/anomalyco/ope
 - **Run commands alongside the chat.** Open the terminal below the conversation or give it a thread of its own. Each command gets a block with its output, duration and exit status.
 - **Follow a change through review.** Link issues, pull requests and merge requests, watch checks and manage branches and worktrees from the same window.
 
-## Install on Apple silicon
+## Install with Homebrew
 
-AI Coding includes the [OpenCode](https://opencode.ai/docs/) server. Connect a provider in Settings or use your existing local OpenCode accounts.
+AI Coding (Beta) runs on Apple silicon Macs with macOS Ventura or later. It includes
+the [OpenCode](https://opencode.ai/docs/) server. Connect a provider in Settings
+or use your existing OpenCode accounts.
+
+The beta is ad hoc signed and hasn't been notarized by Apple. The last command
+removes quarantine from the app.
 
 ```sh
-brew tap killusions/ai-coding https://github.com/Killusions/ai-coding
+brew tap killusions/ai-coding https://github.com/Killusions/AI-Coding
 brew trust --cask killusions/ai-coding/ai-coding
 brew install --cask killusions/ai-coding/ai-coding
+xattr -dr com.apple.quarantine "/Applications/AI Coding (Beta).app"
 ```
 
-Or download `ai-coding-macos-arm64.tar.gz` and its `.sha256` file from the [latest release](https://github.com/Killusions/ai-coding/releases/latest). In the download folder, run `shasum -a 256 -c ai-coding-macos-arm64.tar.gz.sha256`, unpack the archive and move **AI Coding (Beta).app** to Applications.
+To update:
 
-The beta is ad hoc signed and isn't notarized by Apple. If macOS blocks it, verify the download and use **System Settings → Privacy & Security → Open Anyway**.
+```sh
+brew upgrade --cask ai-coding
+xattr -dr com.apple.quarantine "/Applications/AI Coding (Beta).app"
+```
 
-To update, run `brew upgrade --cask ai-coding`.
+To remove the app, run `brew uninstall --cask ai-coding`.
+
+## Download
+
+Download `ai-coding-macos-arm64.tar.gz` and its `.sha256` file from the
+[latest release](https://github.com/Killusions/AI-Coding/releases/latest).
+In the download folder, verify the archive before unpacking it:
+
+```sh
+shasum -a 256 -c ai-coding-macos-arm64.tar.gz.sha256 && tar -xzf ai-coding-macos-arm64.tar.gz
+```
+
+Move **AI Coding (Beta).app** to `/Applications`, then remove quarantine before
+opening it:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/AI Coding (Beta).app"
+```
 
 ## Get started
 
