@@ -67,21 +67,31 @@ func repairPermissions(accessibility: Bool, screen: Bool) {
     if let bundle = NSRunningApplication(processIdentifier: getppid())?.bundleURL {
         alert.icon = NSWorkspace.shared.icon(forFile: bundle.path)
     }
-    let missing = [accessibility ? nil : "Accessibility", screen ? nil : "Screen & System Audio Recording"].compactMap { $0 }
     alert.messageText = "Restore Computer Use permissions"
     alert.informativeText = """
-    AI Coding couldn’t verify \(missing.joined(separator: " and ")).
+    Open System Settings → Privacy & Security. Computer Use needs both permissions:
 
-    In System Settings → Privacy & Security, open each listed permission. Select AI Coding (Beta) and click − to remove it, even if it’s already enabled. Then click +, add AI Coding (Beta) from your Applications folder again and turn it on.
+    • Accessibility: \(accessibility ? "Working" : "Needs repair")
+      Allows clicks and keyboard input.
+    • Screen & System Audio Recording: \(screen ? "Working" : "Needs repair")
+      Allows screenshots. On older macOS, look for Screen Recording.
 
-    Repeat for each listed permission, then quit and reopen AI Coding (Beta).
+    For each permission marked “Needs repair”:
+    1. Select AI Coding (Beta) and click − to remove it, even if the switch is on.
+    2. Click +, press ⇧⌘G and enter ~/Applications. Choose AI Coding (Beta) and turn it on.
+    3. Repeat for the other permission if needed, then quit and reopen AI Coding (Beta).
     """
-    alert.addButton(withTitle: "Open System Settings")
+    alert.addButton(withTitle: "Open Accessibility")
+    alert.addButton(withTitle: "Open Screen Recording")
     alert.addButton(withTitle: "Later")
     app.activate(ignoringOtherApps: true)
-    let pane = accessibility ? "ScreenCapture" : "Accessibility"
-    if alert.runModal() == .alertFirstButtonReturn,
-       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+    let pane: String
+    switch alert.runModal() {
+    case .alertFirstButtonReturn: pane = "Accessibility"
+    case .alertSecondButtonReturn: pane = "ScreenCapture"
+    default: return
+    }
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
         NSWorkspace.shared.open(url)
     }
 }
