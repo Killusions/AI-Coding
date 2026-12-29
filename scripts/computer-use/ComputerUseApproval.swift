@@ -60,39 +60,83 @@ func screenWorks() async -> Bool {
     }
 }
 
-func repairPermissions(accessibility: Bool, screen: Bool) {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    let alert = NSAlert()
-    if let bundle = NSRunningApplication(processIdentifier: getppid())?.bundleURL {
-        alert.icon = NSWorkspace.shared.icon(forFile: bundle.path)
-    }
-    alert.messageText = "Restore Computer Use permissions"
-    alert.informativeText = """
-    Open System Settings → Privacy & Security. Computer Use needs both permissions:
+enum RepairState {
+    case missingBoth, missingAccessibility, missingScreen, done
 
-    • Accessibility: \(accessibility ? "Working" : "Needs repair")
-      Allows clicks and keyboard input.
-    • Screen & System Audio Recording: \(screen ? "Working" : "Needs repair")
-      Allows screenshots. On older macOS, look for Screen Recording.
-
-    For each permission marked “Needs repair”:
-    1. Select AI Coding (Beta) and click − to remove it, even if the switch is on.
-    2. Click +, press ⇧⌘G and enter ~/Applications. Choose AI Coding (Beta) and turn it on.
-    3. Repeat for the other permission if needed, then quit and reopen AI Coding (Beta).
-    """
-    alert.addButton(withTitle: "Open Accessibility")
-    alert.addButton(withTitle: "Open Screen Recording")
-    alert.addButton(withTitle: "Later")
-    app.activate(ignoringOtherApps: true)
-    let pane: String
-    switch alert.runModal() {
-    case .alertFirstButtonReturn: pane = "Accessibility"
-    case .alertSecondButtonReturn: pane = "ScreenCapture"
-    default: return
+    static func checked(accessibility: Bool, screen: Bool) -> Self {
+        switch (accessibility, screen) {
+        case (true, true): .done
+        case (true, false): .missingScreen
+        case (false, true): .missingAccessibility
+        case (false, false): .missingBoth
+        }
     }
-    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
-        NSWorkspace.shared.open(url)
+}
+
+@MainActor
+final class PermissionRepair: NSObject {
+    private let alert = NSAlert()
+
+    @objc private func openSettings(_ sender: NSButton) {
+        let pane = sender === alert.buttons[0] ? "Accessibility" : "ScreenCapture"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func cancel(_ sender: NSButton) { exit(0) }
+
+    private func update(_ state: RepairState) {
+        alert.informativeText = """
+        Open System Settings → Privacy & Security. Both permissions are checked automatically.
+
+        • Accessibility: \(state == .missingScreen ? "Working" : "Needs repair")
+          Allows clicks and keyboard input.
+        • Screen & System Audio Recording: \(state == .missingAccessibility ? "Working" : "Needs repair")
+          Allows screenshots. On older macOS, look for Screen Recording.
+
+        For each permission marked “Needs repair”:
+        1. Select AI Coding (Beta) and click − to remove it, even if the switch is on.
+        2. Click +, press ⇧⌘G and enter ~/Applications. Choose AI Coding (Beta) and turn it on.
+        3. If macOS requires a restart, quit and reopen AI Coding (Beta).
+        """
+        alert.layout()
+    }
+
+    func show(_ initial: RepairState, parent: pid_t) async {
+        guard initial != .done, getppid() == parent else { return }
+        NSApp.setActivationPolicy(.accessory)
+        if let bundle = NSRunningApplication(processIdentifier: parent)?.bundleURL {
+            alert.icon = NSWorkspace.shared.icon(forFile: bundle.path)
+        }
+        alert.messageText = "Restore Computer Use permissions"
+        for title in ["Open Accessibility", "Open Screen Recording"] {
+            let button = alert.addButton(withTitle: title)
+            button.target = self
+            button.action = #selector(openSettings(_:))
+        }
+        let dismiss = alert.addButton(withTitle: "Cancel")
+        dismiss.keyEquivalent = "\u{1b}"
+        dismiss.target = self
+        dismiss.action = #selector(cancel(_:))
+        update(initial)
+        alert.window.hidesOnDeactivate = false
+        alert.window.center()
+        alert.window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        var state = initial
+        while state != .done {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard getppid() == parent else { return }
+            let accessibility = await Task.detached { accessibilityWorks() }.value
+            // Avoid repeated captures while only Accessibility is missing. Verify a fresh frame before closing.
+            let screen = !accessibility && state == .missingAccessibility && CGPreflightScreenCaptureAccess()
+                ? true : await screenWorks()
+            let next = RepairState.checked(accessibility: accessibility, screen: screen)
+            if next != state && next != .done { update(next) }
+            state = next
+        }
     }
 }
 
@@ -107,14 +151,16 @@ if let mode = CommandLine.arguments.dropFirst().first {
             var screen = await screenWorks()
             if !accessibility || !screen {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if !accessibility { accessibility = accessibilityWorks() }
-                if !screen { screen = await screenWorks() }
+                accessibility = accessibilityWorks()
+                screen = await screenWorks()
             }
             timeout.cancel()
             if mode == "--probe" {
                 print(accessibility, screen)
-            } else if getppid() == parent && (!accessibility || !screen) {
-                repairPermissions(accessibility: accessibility, screen: screen)
+            } else {
+                let repair = PermissionRepair()
+                await repair.show(.checked(accessibility: accessibility, screen: screen), parent: parent)
+                withExtendedLifetime(repair) {}
             }
             exit(0)
         }
