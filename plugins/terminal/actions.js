@@ -142,6 +142,10 @@ exports.register = (ctx, { Sessions, Terminal, Server, Toast, System, Tabs }) =>
     }
 
     ctx.AddCommand({
+        id: "add-global-action", title: "Add global action", hidden: true,
+        run() { edit("global"); },
+    });
+    ctx.AddCommand({
         id: "draft-action", title: "Run new thread action", hidden: true,
         run(input) {
             const { session, action } = JSON.parse(input);

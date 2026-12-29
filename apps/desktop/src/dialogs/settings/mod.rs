@@ -5,6 +5,8 @@ pub use opencode_feature_settings::*;
 mod feature;
 #[cfg(target_os = "macos")]
 mod remote;
+#[cfg(target_os = "macos")]
+pub(crate) mod welcome;
 pub(crate) mod split;
 mod updater_fallback;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]

@@ -94,7 +94,7 @@ pub fn poll(host: &mut dyn SettingsHost) -> bool {
     true
 }
 
-pub(crate) fn controls<H: SettingsHost + 'static>(
+pub fn controls<H: SettingsHost + 'static>(
     host: &H,
     p: &Pal,
     toggle: El,

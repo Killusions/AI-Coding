@@ -144,7 +144,7 @@ pub(super) fn poll(s: &mut App) -> bool {
             }
         });
     }
-    if !s.settings_open() {
+    if !s.settings_open() && !super::welcome::visible(s) {
         return false;
     }
     let version = VERSION.load(Ordering::Acquire);
@@ -176,7 +176,8 @@ pub(super) fn section(s: &App, p: &Pal) -> El {
     let link = status["link"].as_str();
     let devices = status["devices"].as_array().map_or(&[][..], Vec::as_slice);
     let mut controls = row().center_y().gap(8.0);
-    if label != "Off" {
+    let welcome = super::welcome::visible(s);
+    if !welcome && label != "Off" {
         controls = controls.child(pages::ghost_button::<App>(
             p,
             "phone-stop",
@@ -220,8 +221,12 @@ pub(super) fn section(s: &App, p: &Pal) -> El {
     let mut rows = vec![setting(
         p,
         "phone-access",
-        &format!("OpenChamber · {label}"),
-        "In OpenChamber, tap Scan QR code. Paired phones can read threads, send prompts and approve actions. Turning off removes all devices.",
+        &format!("OpenChamber Mobile · {label}"),
+        if welcome {
+            "Scan the QR code in OpenChamber. Paired phones can read threads, send prompts and approve actions."
+        } else {
+            "In OpenChamber, tap Scan QR code. Paired phones can read threads, send prompts and approve actions. Turning off removes all devices."
+        },
         controls,
     )];
     if let Some(qr) = link.and_then(opencode_plugin_runtime::qr::encode) {
@@ -247,7 +252,7 @@ pub(super) fn section(s: &App, p: &Pal) -> El {
                 ),
         );
     }
-    for device in devices {
+    for device in devices.iter().filter(|_| !welcome) {
         let Some(id) = device["id"].as_str() else {
             continue;
         };

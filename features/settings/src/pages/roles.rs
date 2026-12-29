@@ -607,8 +607,8 @@ fn title_model_row(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
 }
 
 #[inline(never)]
-fn title_model_section_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
-    let mut rows = vec![role_model_row_inner(s, ops, p, RoleRowSpec {
+fn default_row(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
+    role_model_row_inner(s, ops, p, RoleRowSpec {
         agent_id: DEFAULT_MODEL.to_owned(),
         target: "settings-default-model".to_owned(),
         title: "Default model".into(),
@@ -617,7 +617,15 @@ fn title_model_section_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal
         default_label: t!("settings.models.titleModel.automatic").to_owned(),
         select_label: "Default model".into(),
         reset_label: "Reset default model".into(),
-    })];
+    })
+}
+
+pub fn default_model_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
+    default_row(s, s, p)
+}
+
+fn title_model_section_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal) -> El {
+    let mut rows = vec![default_row(s, ops, p)];
     if !s.settings().model_roles() {
         rows.push(title_model_row(s, ops, p));
     }

@@ -384,6 +384,12 @@ impl App {
     }
 
     pub(crate) fn has_worktree_at(&self, project: &Project, dir: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        if crate::servers::runtime::active(self).is_sidecar()
+            && crate::settings::welcome::mapped(dir, &project.directory)
+        {
+            return true;
+        }
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         { (split::eager_module().has_worktree_at)(self, project, dir) }
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]

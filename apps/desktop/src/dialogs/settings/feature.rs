@@ -352,10 +352,19 @@ impl Feature<App> for SettingsFeature {
         );
         use crate::tick::stage;
         #[cfg(target_os = "macos")]
+        {
+            use super::welcome;
+            builder.register_slot(&welcome::STATE)
+                .schedule(stage::INGEST_LOCAL, "settings.welcome", |s, _, _| welcome::poll(s));
+            builder.register_overlay(OverlayRegistration::<App>::new(welcome::ID)
+                .with_render(crate::overlays::layer::ACTION_DIALOG, welcome::render)
+                .with_dismiss(welcome::finish));
+        }
+        #[cfg(target_os = "macos")]
         builder.register_slot(&super::remote::SEEN).schedule(stage::INGEST_LOCAL, "settings.remote", |s, _, _| super::remote::poll(s));
         #[cfg(target_os = "macos")]
         builder.schedule(stage::INGEST_LOCAL, "settings.computer_use", |s, _, _| {
-            s.settings_open() && pages::computer_use::poll(s)
+            (s.settings_open() || super::welcome::visible(s)) && pages::computer_use::poll(s)
         });
         builder.schedule(stage::INGEST_LOCAL, "settings.split", |s, _, tx| {
             #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
