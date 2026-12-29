@@ -66,7 +66,8 @@ pub(super) fn render_cursor(
     let y = f32::from(snap.cursor.row.saturating_sub(row_offset)) * cell_h;
     let cur_w = if snap.cursor.wide_tail { cell_w * 2.0 } else { cell_w };
     let has_area = cur_w.is_finite() && cur_w > 0.0 && cell_h.is_finite() && cell_h > 0.0;
-    let shape = if snap.cursor.shape == CursorShape::HollowBlock {
+    let cursor = if snap.ghost.is_some() { CursorShape::Bar } else { snap.cursor.shape };
+    let shape = if cursor == CursorShape::HollowBlock {
         if lit {
             Shape::with_capacity(1).with_fixed_arity().stroke_with(
                 vec![
@@ -96,7 +97,7 @@ pub(super) fn render_cursor(
     } else if lit && has_area {
         let color = snap.cursor_color.to_rune();
         let base = Shape::with_capacity(1).with_fixed_arity();
-        match snap.cursor.shape {
+        match cursor {
             CursorShape::Bar => base.segment([1.0, 0.0], [1.0, cell_h], 2.0, LineCap::Butt, color),
             CursorShape::Underline => {
                 let uy = (cell_h - 2.0).max(0.0);

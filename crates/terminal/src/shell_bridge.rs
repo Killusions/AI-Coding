@@ -283,7 +283,8 @@ impl Shell {
         else {
             return None;
         };
-        let suggestion = ghost.take();
+        // Modifier and other non-editing keys need not trigger another shell report.
+        // Keep the preview until the buffer changes, the user accepts it or dismisses it.
         if matches!(menu, Menu::Closed)
             && let Some(bytes) = editor.key(text, *cursor, key)
         {
@@ -302,6 +303,7 @@ impl Shell {
             return None;
         }
         if key.key == Key::Escape {
+            *ghost = None;
             *menu = Menu::Closed;
             return Some(Vec::new());
         }
@@ -356,9 +358,9 @@ impl Shell {
         if key.key == Key::ArrowRight
             && *cursor == text.chars().count()
             && !key.shift && !key.cmd
-            && let Some(line) = suggestion.as_deref()
+            && let Some(line) = ghost.take()
         {
-            return Some(replace(line, line.chars().count()));
+            return Some(replace(&line, line.chars().count()));
         }
         if key.key == Key::Enter {
             self.submit();
