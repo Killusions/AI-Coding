@@ -114,13 +114,35 @@ pub(super) fn discover() -> Vec<(&'static str, Trees)> {
             ),
         ] {
             let path = home.join(".t3/userdata").join(db);
-            if path.is_file()
-                && let Ok(result) = Command::new("/usr/bin/sqlite3")
+            if !path.is_file() {
+                continue;
+            }
+            let read = |file: &Path| {
+                Command::new("/usr/bin/sqlite3")
                     .args(["-init", "/dev/null", "-readonly", "-json"])
-                    .arg(path)
+                    .arg(file)
                     .arg(query)
                     .output()
-                && result.status.success()
+                    .ok()
+                    .filter(|result| result.status.success())
+            };
+            // A closed WAL database without its sidecars can fail to open read-only on macOS.
+            let result = read(&path).or_else(|| {
+                if ["-wal", "-shm", "-journal"].iter().any(|suffix| {
+                    path.with_file_name(format!("{db}{suffix}"))
+                        .try_exists()
+                        .unwrap_or(true)
+                }) {
+                    return None;
+                }
+                let file = path
+                    .to_str()?
+                    .replace('%', "%25")
+                    .replace('?', "%3F")
+                    .replace('#', "%23");
+                read(Path::new(&format!("file:{file}?immutable=1")))
+            });
+            if let Some(result) = result
                 && let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&result.stdout)
             {
                 for path in rows.iter().filter_map(|r| r["path"].as_str()) {
